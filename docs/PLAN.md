@@ -1,4 +1,4 @@
-# SLIMEBOUND – Technische Entwicklungsplanung
+# MUCORIA – Technische Entwicklungsplanung
 
 ## Technologie
 - **Rendering:** Three.js (WebGL) mit orthografischer, isometrisch gedrehter Kamera. Voxel-Welt über `InstancedMesh` (ein Draw-Call für tausende Blöcke), weiche Schatten, Partikel als Instanzen.

@@ -452,17 +452,14 @@ export function createRenderer(parent) {
     slime.visible = p.invuln <= 0 || p.rollT > 0 || Math.floor(t * 20) % 2 === 0;
 
     // Gel-Hülle wabbelt (Eckpunkte schwingen), obere Hälfte hinkt der Bewegung nach; Kern bleibt starr
-    const lx = -p.vx * 0.012, lz = -p.vz * 0.012;
-    const llx = Math.cos(yaw) * lx - Math.sin(yaw) * lz;
-    const llz = Math.sin(yaw) * lx + Math.cos(yaw) * lz;
-    const amp = 0.028 * (1 + Math.min(speed, 8) * 0.35);
+    // Kein Nachziehen der oberen Hälfte mehr: die Form bleibt auch bei hohem Tempo ein Würfel.
+    const amp = 0.028 * (1 + Math.min(speed, 8) * 0.12);
     const arr = shellGeo.attributes.position.array;
     for (let i = 0; i < arr.length; i += 3) {
       const bx = basePos[i], by = basePos[i + 1], bz = basePos[i + 2];
-      const lean = (by + BH / 2) / BH;
-      arr[i] = bx + Math.sin(t * 7 + by * 6 + bz * 4) * amp + llx * lean * 6;
+      arr[i] = bx + Math.sin(t * 7 + by * 6 + bz * 4) * amp;
       arr[i + 1] = by + Math.sin(t * 8 + bx * 5 + bz * 3) * amp * 0.6;
-      arr[i + 2] = bz + Math.sin(t * 7.5 + bx * 4 + by * 5) * amp + llz * lean * 6;
+      arr[i + 2] = bz + Math.sin(t * 7.5 + bx * 4 + by * 5) * amp;
     }
     shellGeo.attributes.position.needsUpdate = true;
     core.rotation.y = t * 0.9;

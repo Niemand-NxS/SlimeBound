@@ -134,4 +134,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__slimebound = { get state() { return state; } };
+window.__mucoria = { get state() { return state; } };

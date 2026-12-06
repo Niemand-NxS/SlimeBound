@@ -1,4 +1,4 @@
-# SLIMEBOUND
+# MUCORIA
 
 Multiplayer-Dungeon-Spiel (1–4 Spieler) mit Firebase-Backend.
 
