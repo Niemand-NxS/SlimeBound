@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "emulators": "firebase emulators:start"
+    "emulators": "firebase emulators:start",
+    "test": "node test/sim.test.mjs"
   },
   "dependencies": {
-    "firebase": "^11.0.0"
+    "firebase": "^11.0.0",
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "vite": "^6.0.0"

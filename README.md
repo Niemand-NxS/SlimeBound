@@ -18,3 +18,9 @@ Multiplayer-Dungeon-Spiel (1–4 Spieler) mit Firebase-Backend.
 Neu: Vite-Projekt, zentrale Firebase-Anbindung (Auth anonym, Firestore, RTDB, Functions), Rules (Client darf keine Spielstände schreiben), Emulator-Konfiguration.
 Getestet: siehe Commit/Push-Notiz.
 Bekannt: App Check, Cloud Functions und Netzwerk-Sync noch nicht umgesetzt; Game-Inhalte folgen in Phase 1.
+
+### Phase 1 – Spielbarer Kern (lokal)
+Neu: 3D-Slime (Three.js), Steuerung per Tastatur/Maus, Touch (Joystick + 2 Buttons) und Gamepad, zwei Fähigkeiten (Schleimschuss, Schleimschlag), Gegnerwellen, Loot, Tod/Neustart. Das Dungeon verwandelt sich jede volle Stunde (6 Themes, aus der Uhrzeit berechnet, daher für alle Spieler gleich). `?h=N` erzwingt ein Theme zum Testen.
+Architektur: `src/game/sim.js` (reine Simulation, deterministisch, ohne Rendering), `render.js`, `input.js`.
+Getestet: `npm test` (6 Simulationstests inkl. 3-Minuten-Bot), `npm run build`. Rendering und Eingabe wurden noch nicht im Browser gespielt.
+Bekannt: noch kein Multiplayer-Sync, keine Speicherung des Spielstands, kein Sound; Fähigkeitsnamen und Werte sind Platzhalter.
