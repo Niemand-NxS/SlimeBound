@@ -1,16 +1,12 @@
-// Darstellung mit Three.js: isometrische Kamera, Voxel-Welt, glibberiger Schleim.
+// Darstellung mit Three.js: isometrische Kamera, Voxel-Welt, Voxel-Schleim.
 // Liest nur den Simulationszustand, verändert ihn nie.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CFG } from './sim.js';
+import { T, hash } from './world.js';
 
 const SLIME_BODY = 0xc4503a; // Feuerschleim (erste Farbe)
 const SLIME_CORE = 0xe08a3c;
-
-const hash = (x, z) => {
-  const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return n - Math.floor(n);
-};
 const shade = (hex, f) => new THREE.Color(hex).multiplyScalar(f).getHex();
 
 export function createRenderer(parent) {
@@ -22,15 +18,14 @@ export function createRenderer(parent) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -80, 160);
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x3a3a3a, 0.85);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.7);
-  sun.position.set(-10, 24, 8);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x5a5a5a, 1.25);
+  const sun = new THREE.DirectionalLight(0xffffff, 1.9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 70;
+  sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
   sun.shadow.bias = -0.0004;
-  scene.add(hemi, sun);
+  scene.add(hemi, sun, sun.target);
 
   // ---------- gemeinsame Ressourcen ----------
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -49,48 +44,90 @@ export function createRenderer(parent) {
     return m;
   };
 
-  // ---------- Schleim ----------
+  // ---------- Voxel-Schleim ----------
+  // Der Körper besteht aus einzelnen glänzenden Gel-Würfeln. Jeder wabbelt für sich,
+  // die oberen Schichten hinken der Bewegung hinterher -> glibberig, aber klar blockig.
+  const NX = 5, NY = 4, NZ = 5;
+  const CELL = 0.27;
+  const vox = [];
+  for (let iy = 0; iy < NY; iy++) {
+    for (let ix = 0; ix < NX; ix++) {
+      for (let iz = 0; iz < NZ; iz++) {
+        const ax = Math.abs(ix - 2), az = Math.abs(iz - 2);
+        if (ax === 2 && az === 2) continue; // Ecken abrunden
+        if (iy === NY - 1 && (ax === 2 || az === 2)) continue; // gewölbte Oberseite
+        vox.push({ ix, iy, iz, ph: Math.random() * 6 });
+      }
+    }
+  }
   const slime = new THREE.Group();
   const pivot = new THREE.Group();
   slime.add(pivot);
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: SLIME_BODY, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08,
-    transparent: true, opacity: 0.9, emissive: 0x000000,
+  const shellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06,
+    transparent: true, opacity: 0.82, depthWrite: false, emissive: 0x000000,
   });
-  const body = new THREE.Mesh(new RoundedBoxGeometry(1.3, 1.15, 1.3, 5, 0.4), bodyMat);
-  body.castShadow = true;
+  const shell = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.14), shellMat, vox.length);
+  shell.castShadow = true;
+  shell.frustumCulled = false;
+  const tc = new THREE.Color();
+  vox.forEach((v, i) => shell.setColorAt(i, tc.setHex(shade(SLIME_BODY, 0.9 + (((v.ix * 7 + v.iy * 13 + v.iz * 5) % 5) / 5) * 0.2))));
+  pivot.add(shell);
   const core = new THREE.Mesh(
-    new RoundedBoxGeometry(0.6, 0.55, 0.6, 3, 0.18),
-    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.4, emissive: 0x6a2a10, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 }),
+    new RoundedBoxGeometry(0.6, 0.5, 0.6, 2, 0.12),
+    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.4, emissive: 0x6a2a10, emissiveIntensity: 0.7 }),
   );
-  core.position.y = -0.1;
-  pivot.add(body, core);
+  core.position.y = -0.08;
+  pivot.add(core);
+  const faceZ = (NZ * CELL) / 2 + 0.02;
   const eyes = [];
   for (const sx of [-1, 1]) {
     const eye = new THREE.Group();
-    eye.position.set(sx * 0.3, 0.12, 0.62);
+    eye.position.set(sx * 0.28, 0.1, faceZ);
     const white = new THREE.Mesh(unitBox, std(0xf4efe2));
-    white.scale.set(0.27, 0.32, 0.1);
+    white.scale.set(0.2, 0.26, 0.07);
     const pupil = new THREE.Mesh(unitBox, std(0x1b1b1b));
-    pupil.scale.set(0.13, 0.18, 0.06);
-    pupil.position.z = 0.06;
+    pupil.scale.set(0.1, 0.14, 0.05);
+    pupil.position.z = 0.04;
     eye.add(white, pupil);
     pivot.add(eye);
     eyes.push(eye);
   }
-  // heller Ring unter dem Schleim: bleibt auf jedem Untergrund erkennbar
+  const mouth = new THREE.Mesh(unitBox, std(0x3a1a14));
+  mouth.scale.set(0.2, 0.06, 0.05);
+  mouth.position.set(0, -0.12, faceZ);
+  pivot.add(mouth);
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 40), new THREE.MeshBasicMaterial({ color: 0xf4e9d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
   marker.rotation.x = -Math.PI / 2;
-  marker.position.y = 0.03;
-  scene.add(marker);
-  scene.add(slime);
+  scene.add(marker, slime);
   const spring = { sy: 1, v: 0 };
-  let hopPhase = 0;
-  let blinkT = 2;
-  let flash = 0;
-  let shake = 0;
+  let hopPhase = 0, blinkT = 2, flash = 0, shake = 0;
+  const m4 = new THREE.Matrix4();
+  const v3 = new THREE.Vector3();
+  const v3s = new THREE.Vector3();
+  const qI = new THREE.Quaternion();
 
-  // ---------- Gegner-Modelle (Voxel) ----------
+  // ---------- Partikel ----------
+  const MAXP = 700;
+  const pm = new THREE.InstancedMesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff }), MAXP);
+  pm.frustumCulled = false;
+  pm.count = 0;
+  for (let i = 0; i < MAXP; i++) pm.setColorAt(i, new THREE.Color(0xffffff));
+  scene.add(pm);
+  let parts = [];
+  const tmpC = new THREE.Color();
+  function spark(x, y, z, vx, vy, vz, color, size, life, grav = 9) {
+    if (parts.length < MAXP) parts.push({ x, y, z, vx, vy, vz, color, size, life, max: life, grav });
+  }
+  function burst(x, z, n, colors, speed, up, size, life, y = 0.4) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = speed * (0.4 + Math.random() * 0.6);
+      spark(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, colors[(Math.random() * colors.length) | 0], size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6));
+    }
+  }
+
+  // ---------- Gegner (Voxel) ----------
   function makeEnemy(e, theme) {
     const g = new THREE.Group();
     const inner = new THREE.Group();
@@ -104,10 +141,7 @@ export function createRenderer(parent) {
     } else {
       part(inner, 0.95, 0.6, 0.95, theme.enemy, 0, 0.55, 0);
       part(inner, 0.75, 0.3, 0.75, theme.leaf, 0, 0.98, 0);
-      part(inner, 0.2, 0.3, 0.2, shade(theme.enemy, 0.7), -0.32, 0.15, -0.3);
-      part(inner, 0.2, 0.3, 0.2, shade(theme.enemy, 0.7), 0.32, 0.15, -0.3);
-      part(inner, 0.2, 0.3, 0.2, shade(theme.enemy, 0.7), -0.32, 0.15, 0.3);
-      part(inner, 0.2, 0.3, 0.2, shade(theme.enemy, 0.7), 0.32, 0.15, 0.3);
+      for (const [lx, lz] of [[-0.32, -0.3], [0.32, -0.3], [-0.32, 0.3], [0.32, 0.3]]) part(inner, 0.2, 0.3, 0.2, shade(theme.enemy, 0.7), lx, 0.15, lz);
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, -0.22, 0.65, 0.48);
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, 0.22, 0.65, 0.48);
     }
@@ -121,101 +155,166 @@ export function createRenderer(parent) {
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
-    g.userData = { inner, flashM, bar, kind: e.kind };
+    g.userData = { inner, flashM, bar };
     return g;
   }
 
-  // ---------- Partikel ----------
-  const MAXP = 600;
-  const pm = new THREE.InstancedMesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff }), MAXP);
-  pm.frustumCulled = false;
-  pm.count = 0;
-  for (let i = 0; i < MAXP; i++) pm.setColorAt(i, new THREE.Color(0xffffff));
-  scene.add(pm);
-  let parts = [];
-  const tmpM = new THREE.Matrix4();
-  const tmpC = new THREE.Color();
-  const tmpP = new THREE.Vector3();
-  const tmpS = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  function spark(x, y, z, vx, vy, vz, color, size, life, grav = 9) {
-    if (parts.length < MAXP) parts.push({ x, y, z, vx, vy, vz, color, size, life, max: life, grav });
+  // ---------- NPCs (Voxel-Figuren) ----------
+  function makeNpc(n) {
+    const g = new THREE.Group();
+    const inner = new THREE.Group();
+    g.add(inner);
+    const skin = 0xe0b48a;
+    part(inner, 0.22, 0.5, 0.26, shade(n.color, 0.6), -0.14, 0.25, 0);
+    part(inner, 0.22, 0.5, 0.26, shade(n.color, 0.6), 0.14, 0.25, 0);
+    part(inner, 0.62, 0.62, 0.38, n.color, 0, 0.8, 0);
+    part(inner, 0.16, 0.55, 0.2, n.color, -0.39, 0.82, 0);
+    part(inner, 0.16, 0.55, 0.2, n.color, 0.39, 0.82, 0);
+    part(inner, 0.5, 0.5, 0.5, skin, 0, 1.36, 0);
+    part(inner, 0.56, 0.18, 0.56, n.accent, 0, 1.66, 0);
+    part(inner, 0.1, 0.1, 0.06, 0x1b1b1b, -0.12, 1.4, 0.26);
+    part(inner, 0.1, 0.1, 0.06, 0x1b1b1b, 0.12, 1.4, 0.26);
+    if (n.id === 'magierin') part(inner, 0.4, 0.5, 0.4, n.accent, 0, 1.95, 0);
+    if (n.id === 'schmied') part(inner, 0.5, 0.35, 0.06, 0x3a3a3a, 0, 0.75, 0.22);
+    if (n.id === 'wache') part(inner, 0.08, 1.5, 0.08, 0x7a5a3a, 0.5, 0.75, 0.15);
+    g.position.set(n.x, 0, n.z);
+    g.userData = { inner, n };
+    return g;
   }
-  function burst(x, z, n, colors, speed, up, size, life, y = 0.4) {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = speed * (0.4 + Math.random() * 0.6);
-      spark(x, y, z, Math.cos(a) * sp, up * (0.5 + Math.random()), Math.sin(a) * sp, colors[(Math.random() * colors.length) | 0], size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6));
-    }
+
+  // ---------- Portale ----------
+  const portalPlaneGeo = new THREE.PlaneGeometry(2.4, 3);
+  function makePortal(pt) {
+    const g = new THREE.Group();
+    part(g, 0.5, 3.6, 0.6, 0x8a8a80, -1.45, 1.8, 0);
+    part(g, 0.5, 3.6, 0.6, 0x8a8a80, 1.45, 1.8, 0);
+    part(g, 3.4, 0.5, 0.6, 0x9a9a90, 0, 3.75, 0);
+    part(g, 0.7, 0.3, 0.7, 0x6a6a60, -1.45, 0.15, 0);
+    part(g, 0.7, 0.3, 0.7, 0x6a6a60, 1.45, 0.15, 0);
+    const plane = new THREE.Mesh(portalPlaneGeo, new THREE.MeshBasicMaterial({ color: pt.to === 'dungeon' ? 0x7ab8b0 : 0xe0b070, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    plane.position.y = 1.75;
+    g.add(plane);
+    g.position.set(pt.x, 0, pt.z);
+    g.userData = { plane, pt };
+    return g;
   }
 
   // ---------- Welt ----------
-  let env = null;
-  const enemies = new Map();
-  const shots = new Map();
-  const eshots = new Map();
-  const loot = new Map();
+  let envGroup = null, envMesh = null, theme = null, world = null;
+  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map();
+  const npcMeshes = [], portalMeshes = [];
   const rings = [];
   const camTarget = new THREE.Vector3();
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
-  let theme = null;
 
-  function addVox(list, x, y, z, sx, sy, sz, color) {
-    list.push({ x, y, z, sx, sy, sz, color });
+  const add = (L, x, y, z, sx, sy, sz, color) => L.push({ x, y, z, sx, sy, sz, color });
+
+  function addBuilding(L, p) {
+    const { x0, z0, w, d, h, wall, roof, door } = p;
+    const cx = x0 + w / 2, cz = z0 + d / 2;
+    for (let y = 0; y < h; y++) add(L, cx, y + 0.5, cz, w, 1, d, shade(wall, y % 2 ? 0.9 : 1.02));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, cx + sx * (w / 2 - 0.1), h / 2, cz + sz * (d / 2 - 0.1), 0.4, h, 0.4, shade(wall, 0.68));
+    let rw = w + 1, rd = d + 1, y = h, i = 0;
+    while (rw >= 1 && rd >= 1) {
+      add(L, cx, y + 0.5, cz, rw, 1, rd, shade(roof, 1 - i * 0.05));
+      rw -= 2; rd -= 2; y += 1; i++;
+    }
+    const dark = 0x3a2a1e, glass = 0xcfe0e8;
+    const faces = { e: [x0 + w + 0.03, cz, 0.12, 1.2], w: [x0 - 0.03, cz, 0.12, 1.2], n: [cx, z0 - 0.03, 1.2, 0.12], s: [cx, z0 + d + 0.03, 1.2, 0.12] };
+    const f = faces[door];
+    add(L, f[0], 1, f[1], f[2], 2, f[3], dark);
+    if (h >= 3) {
+      for (const k of [-1, 1]) {
+        if (door !== 'e') add(L, x0 + w + 0.03, 1.8, cz + k * (d / 4), 0.12, 0.8, 0.8, glass);
+        if (door !== 'w') add(L, x0 - 0.03, 1.8, cz + k * (d / 4), 0.12, 0.8, 0.8, glass);
+        if (door !== 'n') add(L, cx + k * (w / 4), 1.8, z0 - 0.03, 0.8, 0.8, 0.12, glass);
+        if (door !== 's') add(L, cx + k * (w / 4), 1.8, z0 + d + 0.03, 0.8, 0.8, 0.12, glass);
+      }
+    }
+    if (p.crystal) add(L, cx, y + 0.9, cz, 0.7, 1.3, 0.7, 0x9ab8d8);
   }
 
-  function buildEnv(state) {
-    const t = state.theme;
-    const H = state.half;
+  function addProps(L, wd, t) {
+    for (const p of wd.props) {
+      if (p.kind === 'building') addBuilding(L, p);
+      else if (p.kind === 'tree') {
+        const s = p.r;
+        add(L, p.x + 0.5, 1.5 * s, p.z + 0.5, 0.8 * s, 3 * s, 0.8 * s, t.trunk);
+        add(L, p.x + 0.5, 3.4 * s, p.z + 0.5, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf);
+        add(L, p.x + 0.5, 4.4 * s, p.z + 0.5, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15));
+      } else if (p.kind === 'fountain') {
+        add(L, p.x, 0.25, p.z, 2.6, 0.5, 2.6, 0x9a9a90);
+        add(L, p.x, 0.4, p.z, 2.0, 0.2, 2.0, 0x6a9ab0);
+        add(L, p.x, 0.9, p.z, 0.4, 1.0, 0.4, 0x8a8a80);
+        add(L, p.x, 1.5, p.z, 0.9, 0.2, 0.9, 0x9ab8c8);
+      } else if (p.kind === 'pillar') {
+        const x = p.x + 0.5, z = p.z + 0.5;
+        add(L, x, 0.3, z, 1.4, 0.6, 1.4, shade(t.rock, 0.9));
+        add(L, x, 2.1, z, 1.0, 3.0, 1.0, t.rock);
+        add(L, x, 3.85, z, 1.4, 0.5, 1.4, shade(t.rock, 1.1));
+      } else if (p.kind === 'flower') {
+        add(L, p.x, 0.15, p.z, 0.06, 0.3, 0.06, 0x4a7a38);
+        add(L, p.x, 0.34, p.z, 0.2, 0.14, 0.2, p.color);
+      }
+    }
+  }
+
+  function buildEnv(wd, t) {
+    const W = wd.W, H = wd.H;
     const L = [];
-    for (let x = -H; x < H; x++) {
-      for (let z = -H; z < H; z++) {
+    // Abstand zum nächsten Leerfeld (für die verjüngte Unterseite der schwebenden Insel)
+    const dist = new Int16Array(W * H).fill(99);
+    const q = [];
+    for (let i = 0; i < W * H; i++) if (wd.tiles[i] === T.VOID) { dist[i] = 0; q.push(i); }
+    for (let h = 0; h < q.length; h++) {
+      const c = q[h], cx = c % W, cz = (c / W) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+        const ni = nz * W + nx;
+        if (dist[ni] > dist[c] + 1) { dist[ni] = dist[c] + 1; q.push(ni); }
+      }
+    }
+    for (let z = 0; z < H; z++) {
+      for (let x = 0; x < W; x++) {
+        const tile = wd.tiles[z * W + x];
+        if (tile === T.VOID) continue;
         const k = hash(x, z);
         let c = shade(t.ground, 0.86 + k * 0.26);
         if ((x + z) % 2 === 0) c = shade(c, 0.96);
-        addVox(L, x + 0.5, -0.5, z + 0.5, 1, 1, 1, c);
+        add(L, x + 0.5, -0.5, z + 0.5, 1, 1, 1, c);
+        const layers = Math.min(4, dist[z * W + x]);
+        for (let d = 1; d <= layers; d++) add(L, x + 0.5, -0.5 - d, z + 0.5, 1, 1, 1, shade(t.island, 1 - d * 0.07 + (k - 0.5) * 0.1));
       }
     }
-    // Mauer
-    for (let i = -H - 1; i <= H; i++) {
-      for (const [x, z] of [[i + 0.5, -H - 0.5], [i + 0.5, H + 0.5], [-H - 0.5, i + 0.5], [H + 0.5, i + 0.5]]) {
-        const k = hash(x * 3, z * 5);
-        addVox(L, x, 0.5, z, 1, 1, 1, shade(t.wall, 0.85 + k * 0.3));
-        addVox(L, x, 1.5, z, 1, 1, 1, shade(t.wall, 0.8 + k * 0.3));
-        if (k > 0.45) addVox(L, x, 2.5, z, 1, 1, 1, shade(t.wall, 0.9 + k * 0.2));
+    if (wd.kind === 'dungeon') {
+      // Wände: Leerfelder neben Boden werden zu Mauersäulen
+      for (let z = 0; z < H; z++) {
+        for (let x = 0; x < W; x++) {
+          if (wd.tiles[z * W + x] !== T.VOID) continue;
+          let near = false;
+          for (let dz = -1; dz <= 1 && !near; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, nz = z + dz;
+            if (nx >= 0 && nz >= 0 && nx < W && nz < H && wd.tiles[nz * W + nx] !== T.VOID) { near = true; break; }
+          }
+          if (!near) continue;
+          const k = hash(x * 3, z * 5);
+          // Wände zur Kamera hin (Boden liegt im Norden/Westen davon) bleiben niedrig, damit sie die Sicht nicht versperren
+          const fl = (ax, az) => ax >= 0 && az >= 0 && ax < W && az < H && wd.tiles[az * W + ax] !== T.VOID;
+          const front = fl(x - 1, z) || fl(x, z - 1) || fl(x - 1, z - 1);
+          const hgt = front ? 1 : 3 + (k > 0.55 ? 1 : 0);
+          for (let y = 0; y < hgt; y++) add(L, x + 0.5, y + 0.5, z + 0.5, 1, 1, 1, shade(t.wall, 0.78 + ((k * 7 + y * 0.37) % 1) * 0.3));
+        }
       }
     }
-    // Schwebende Insel: Unterbau verjüngt sich
-    for (let d = 1; d <= 5; d++) {
-      const size = 2 * H - d * 4;
-      if (size <= 2) break;
-      addVox(L, 0, -0.5 - d, 0, size, 1, size, shade(t.island, 1 - d * 0.06));
-    }
-    // Deko / Hindernisse
-    for (const o of state.obstacles) {
-      const s = o.r / 1.2;
-      if (o.kind === 0) {
-        addVox(L, o.x, 1.5 * s, o.z, 0.8 * s, 3 * s, 0.8 * s, t.trunk);
-        addVox(L, o.x, 3.4 * s, o.z, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf);
-        addVox(L, o.x, 4.4 * s, o.z, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15));
-      } else if (o.kind === 1) {
-        addVox(L, o.x, 0.5 * s, o.z, 2.0 * s, 1.0 * s, 1.7 * s, t.rock);
-        addVox(L, o.x + 0.2 * s, 1.35 * s, o.z - 0.1 * s, 1.3 * s, 0.8 * s, 1.2 * s, shade(t.rock, 1.12));
-        addVox(L, o.x - 0.7 * s, 0.3 * s, o.z + 0.6 * s, 0.7 * s, 0.6 * s, 0.7 * s, shade(t.rock, 0.9));
-      } else {
-        addVox(L, o.x, 0.3 * s, o.z, 1.7 * s, 0.6 * s, 1.7 * s, shade(t.rock, 0.9));
-        addVox(L, o.x, 2.1 * s, o.z, 1.1 * s, 3.0 * s, 1.1 * s, t.rock);
-        addVox(L, o.x, 3.85 * s, o.z, 1.5 * s, 0.5 * s, 1.5 * s, shade(t.rock, 1.1));
-        addVox(L, o.x + 0.4 * s, 1.0 * s, o.z + 0.4 * s, 0.4 * s, 0.9 * s, 0.4 * s, t.leaf);
-      }
-    }
+    addProps(L, wd, t);
     const mesh = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.95 }), L.length);
     const c = new THREE.Color();
     L.forEach((v, i) => {
-      tmpM.compose(tmpP.set(v.x, v.y, v.z), quat, tmpS.set(v.sx, v.sy, v.sz));
-      mesh.setMatrixAt(i, tmpM);
+      m4.compose(v3.set(v.x, v.y, v.z), qI, v3s.set(v.sx, v.sy, v.sz));
+      mesh.setMatrixAt(i, m4);
       mesh.setColorAt(i, c.setHex(v.color));
     });
     mesh.castShadow = true;
@@ -226,9 +325,20 @@ export function createRenderer(parent) {
 
   function setTheme(state) {
     theme = state.theme;
-    if (env) { scene.remove(env); env.material.dispose(); env.dispose(); }
-    env = buildEnv(state);
-    scene.add(env);
+    world = state.world;
+    if (envGroup) {
+      scene.remove(envGroup);
+      envMesh.material.dispose();
+      envMesh.dispose();
+    }
+    envGroup = new THREE.Group();
+    envMesh = buildEnv(world, theme);
+    envGroup.add(envMesh);
+    npcMeshes.length = 0;
+    portalMeshes.length = 0;
+    for (const n of world.npcs) { const m = makeNpc(n); envGroup.add(m); npcMeshes.push(m); }
+    for (const pt of world.portals) { const m = makePortal(pt); envGroup.add(m); portalMeshes.push(m); }
+    scene.add(envGroup);
     scene.background = new THREE.Color(theme.sky);
     hemi.color.setHex(theme.light);
     sun.color.setHex(theme.light);
@@ -236,6 +346,8 @@ export function createRenderer(parent) {
       for (const o of m.values()) scene.remove(o);
       m.clear();
     }
+    parts = [];
+    camTarget.set(state.player.x, 0, state.player.z); // Kamera springt direkt zum Spieler
   }
 
   function sync(map, list, make, update) {
@@ -246,9 +358,7 @@ export function createRenderer(parent) {
       update(m, o);
       seen.add(o.id);
     }
-    for (const [id, m] of map) {
-      if (!seen.has(id)) { scene.remove(m); map.delete(id); }
-    }
+    for (const [id, m] of map) if (!seen.has(id)) { scene.remove(m); map.delete(id); }
   }
 
   const fireGeo = new THREE.IcosahedronGeometry(0.3, 1);
@@ -259,11 +369,7 @@ export function createRenderer(parent) {
     g.add(new THREE.Mesh(fireGlow, new THREE.MeshBasicMaterial({ color: 0xd9573a, transparent: true, opacity: 0.5 })));
     return g;
   };
-  const makeSeed = () => {
-    const g = new THREE.Group();
-    part(g, 0.28, 0.28, 0.28, 0x4a7a3a, 0, 0, 0);
-    return g;
-  };
+  const makeSeed = () => { const g = new THREE.Group(); part(g, 0.28, 0.28, 0.28, 0x4a7a3a, 0, 0, 0); return g; };
   const gemGeo = new THREE.OctahedronGeometry(0.26);
   const gemMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.4, roughness: 0.35 });
   const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
@@ -276,12 +382,9 @@ export function createRenderer(parent) {
     if (c.width !== Math.floor(w * pr) || c.height !== Math.floor(h * pr)) {
       renderer.setSize(w, h);
       const aspect = w / h;
-      let v = 10.5; // halbe Bildhöhe in Welteinheiten
+      let v = 10.5;
       if (aspect * v < 11) v = 11 / aspect;
-      camera.left = -v * aspect;
-      camera.right = v * aspect;
-      camera.top = v;
-      camera.bottom = -v;
+      camera.left = -v * aspect; camera.right = v * aspect; camera.top = v; camera.bottom = -v;
       camera.updateProjectionMatrix();
     }
   }
@@ -289,14 +392,13 @@ export function createRenderer(parent) {
   function handleEvent(ev, p) {
     switch (ev.type) {
       case 'roll': spring.sy = 0.55; spring.v = 0; burst(p.x, p.z, 8, [0xe9c9a0, 0xb89a74], 2.5, 1.5, 0.12, 0.5, 0.1); break;
-      case 'swing': {
+      case 'swing':
         spring.v += 6;
         for (let i = 0; i < 10; i++) {
           const a = Math.atan2(ev.dx, ev.dz) + (Math.random() - 0.5) * 1.8;
           spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
         }
         break;
-      }
       case 'slam': {
         spring.sy = 0.5; spring.v = 0; shake = Math.max(shake, 0.3);
         const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
@@ -316,6 +418,7 @@ export function createRenderer(parent) {
       case 'hit': burst(ev.x, ev.z, 6, [0xf4efe2, 0xf0a040], 3, 2, 0.1, 0.3, 0.7); break;
       case 'kill': burst(ev.x, ev.z, 18, [theme.enemy, theme.leaf, 0x2a1a16], 3.5, 3.5, 0.18, 0.6, 0.5); break;
       case 'pickup': burst(ev.x, ev.z, 5, [0xd9a441, 0xf0d070], 2, 3, 0.08, 0.4, 0.5); break;
+      case 'cleared': burst(p.x, p.z, 40, [0xd9a441, 0xf0d070, 0xf4efe2], 5, 5, 0.12, 1.0, 0.5); break;
       case 'hurt': spring.sy = 1.4; spring.v = 0; flash = 1; shake = Math.max(shake, 0.25); break;
       case 'death': burst(p.x, p.z, 30, [SLIME_BODY, SLIME_CORE], 4, 4, 0.2, 0.9, 0.5); break;
       default: break;
@@ -331,16 +434,15 @@ export function createRenderer(parent) {
     for (const ev of state.events) handleEvent(ev, p);
     state.events.length = 0;
 
-    // Schleim: Feder-Verformung (Squash & Stretch), Hüpfen beim Laufen
+    // Schleim: Feder (Squash & Stretch), Hüpfen beim Laufen
     const moving = speed > 0.6 && p.rollT <= 0;
     const prevHop = Math.floor(hopPhase / Math.PI);
     if (moving) hopPhase += speed * dt * 2.6;
     if (Math.floor(hopPhase / Math.PI) !== prevHop) { spring.v -= 5; burst(p.x, p.z, 2, [0xe9c9a0], 1.2, 0.8, 0.08, 0.3, 0.05); }
     const hopY = moving ? Math.abs(Math.sin(hopPhase)) * 0.3 * Math.min(speed / CFG.speed, 1) : 0;
     const target = 1 + (moving ? Math.min(speed * 0.008, 0.06) : 0) + Math.sin(t * 3) * 0.02;
-    const sub = 3;
-    for (let i = 0; i < sub; i++) {
-      const h = Math.min(dt, 0.05) / sub;
+    for (let i = 0; i < 3; i++) {
+      const h = Math.min(dt, 0.05) / 3;
       spring.v += (-140 * (spring.sy - target) - 9 * spring.v) * h;
       spring.sy += spring.v * h;
     }
@@ -349,41 +451,77 @@ export function createRenderer(parent) {
     if (p.dead) sy = 0.25;
     const sxz = 1 / Math.sqrt(sy);
     pivot.scale.set(sxz, sy, sxz);
-    pivot.position.y = 0.575 * sy + hopY;
+    pivot.position.y = 0.54 * sy + hopY;
     pivot.rotation.x = p.rollT > 0 ? (1 - p.rollT / CFG.rollTime) * Math.PI * 2 : 0;
+    const yaw = Math.atan2(p.fx, p.fz);
     slime.position.set(p.x, 0, p.z);
+    slime.rotation.y = yaw;
     marker.position.set(p.x, 0.03, p.z);
     marker.visible = !p.dead;
-    slime.rotation.y = Math.atan2(p.fx, p.fz);
     slime.visible = p.invuln <= 0 || p.rollT > 0 || Math.floor(t * 20) % 2 === 0;
+
+    // Gel-Würfel: einzeln wabbeln, obere Schichten hinken der Bewegung nach
+    const lx = -p.vx * 0.012, lz = -p.vz * 0.012;
+    const llx = Math.cos(yaw) * lx - Math.sin(yaw) * lz;
+    const llz = Math.sin(yaw) * lx + Math.cos(yaw) * lz;
+    const wobAmp = 0.012 * (1 + Math.min(speed, 8) * 0.3);
+    const s = CELL * 1.04;
+    for (let i = 0; i < vox.length; i++) {
+      const v = vox[i];
+      const lean = v.iy / (NY - 1);
+      const wob = Math.sin(t * 7 + v.ph) * wobAmp;
+      v3.set((v.ix - 2) * CELL + llx * lean + wob, (v.iy + 0.5) * CELL - (NY * CELL) / 2 + wob * 0.6, (v.iz - 2) * CELL + llz * lean + wob);
+      m4.compose(v3, qI, v3s.set(s, s, s));
+      shell.setMatrixAt(i, m4);
+    }
+    shell.instanceMatrix.needsUpdate = true;
     blinkT -= dt;
     const blink = blinkT < 0.12 ? 0.1 : 1;
     if (blinkT < 0) blinkT = 2 + Math.random() * 3;
     for (const e of eyes) e.scale.y = p.hp <= 2 && !p.dead ? 0.7 : blink;
     flash = Math.max(0, flash - dt * 4);
-    bodyMat.emissive.setRGB(flash * 0.6, flash * 0.1, flash * 0.05);
+    shellMat.emissive.setRGB(flash * 0.6, flash * 0.1, flash * 0.05);
+
+    // NPCs wenden sich dem Spieler zu, Portale glimmen
+    for (const m of npcMeshes) {
+      const n = m.userData.n;
+      const d = Math.hypot(p.x - n.x, p.z - n.z);
+      if (d < 6) {
+        const target = Math.atan2(p.x - n.x, p.z - n.z);
+        let diff = target - m.rotation.y;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        m.rotation.y += diff * Math.min(1, dt * 5);
+      }
+      m.userData.inner.position.y = Math.sin(t * 2 + n.x) * 0.02;
+    }
+    for (const m of portalMeshes) {
+      const pt = m.userData.pt;
+      m.userData.plane.material.opacity = 0.4 + Math.sin(t * 3) * 0.1;
+      if (Math.hypot(p.x - pt.x, p.z - pt.z) < 16 && Math.random() < 0.5) {
+        const a = Math.random() * Math.PI * 2;
+        spark(pt.x + Math.cos(a) * 1.0, 0.3, pt.z + (Math.random() - 0.5) * 0.3, 0, 1.5 + Math.random(), 0, pt.to === 'dungeon' ? 0x9ad4c4 : 0xe0b070, 0.1, 1.2, -0.5);
+      }
+    }
 
     sync(enemies, state.enemies, (e) => makeEnemy(e, theme), (m, e) => {
       m.position.set(e.x, 0, e.z);
       m.rotation.y = Math.atan2(p.x - e.x, p.z - e.z);
-      const bob = Math.abs(Math.sin(t * 6 + e.id));
-      m.userData.inner.position.y = bob * 0.1;
-      m.userData.inner.rotation.z = Math.sin(t * 5 + e.id) * 0.06;
+      m.userData.inner.position.y = e.aggro ? Math.abs(Math.sin(t * 6 + e.id)) * 0.1 : 0;
+      m.userData.inner.rotation.z = e.aggro ? Math.sin(t * 5 + e.id) * 0.06 : 0;
       m.userData.flashM.visible = e.hitT > 0;
       const bar = m.userData.bar;
       bar.visible = e.hp < e.maxHp;
       bar.scale.x = 0.9 * Math.max(0, e.hp / e.maxHp);
       bar.rotation.y = -m.rotation.y + Math.PI / 4;
     });
-    sync(shots, state.shots, makeFire, (m, s) => {
-      m.position.set(s.x, 0.8, s.z);
+    sync(shots, state.shots, makeFire, (m, sh) => {
+      m.position.set(sh.x, 0.8, sh.z);
       m.rotation.y = t * 8;
-      spark(s.x, 0.8, s.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? 0xf0a040 : 0xd9573a, 0.14, 0.35, -1);
+      spark(sh.x, 0.8, sh.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? 0xf0a040 : 0xd9573a, 0.14, 0.35, -1);
     });
-    sync(eshots, state.eshots, makeSeed, (m, s) => { m.position.set(s.x, 0.7, s.z); m.rotation.y = t * 6; m.rotation.x = t * 4; });
+    sync(eshots, state.eshots, makeSeed, (m, sh) => { m.position.set(sh.x, 0.7, sh.z); m.rotation.y = t * 6; m.rotation.x = t * 4; });
     sync(
-      loot,
-      state.loot,
+      loot, state.loot,
       () => { const m = new THREE.Mesh(gemGeo, gemMat); m.castShadow = true; return m; },
       (m, l) => { m.position.set(l.x, 0.45 + Math.sin(t * 4 + l.id) * 0.08, l.z); m.rotation.y = t * 2; },
     );
@@ -408,8 +546,8 @@ export function createRenderer(parent) {
       if (q.y < 0.05 && q.grav > 0) { q.y = 0.05; q.vy *= -0.3; q.vx *= 0.7; q.vz *= 0.7; }
       const k = q.life / q.max;
       const sz = q.size * (0.3 + 0.7 * k);
-      tmpM.compose(tmpP.set(q.x, q.y, q.z), quat, tmpS.set(sz, sz, sz));
-      pm.setMatrixAt(n, tmpM);
+      m4.compose(v3.set(q.x, q.y, q.z), qI, v3s.set(sz, sz, sz));
+      pm.setMatrixAt(n, m4);
       pm.setColorAt(n, tmpC.setHex(q.color));
       n++;
       next.push(q);
@@ -419,14 +557,16 @@ export function createRenderer(parent) {
     pm.instanceMatrix.needsUpdate = true;
     if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
 
-    // Isometrische Kamera folgt dem Spieler
-    camTarget.lerp(tmpP.set(p.x, 0, p.z), 1 - Math.exp(-dt * 6));
+    // Isometrische Kamera und Licht/Schatten folgen dem Spieler
+    camTarget.lerp(v3.set(p.x, 0, p.z), 1 - Math.exp(-dt * 6));
     shake = Math.max(0, shake - dt * 1.2);
     const sx = (Math.random() - 0.5) * shake;
     const sz = (Math.random() - 0.5) * shake;
     camera.position.set(camTarget.x + 22 + sx, 22, camTarget.z + 22 + sz);
     camera.lookAt(camTarget.x + sx, 0, camTarget.z + sz);
     camera.updateMatrixWorld();
+    sun.position.set(camTarget.x - 10, 26, camTarget.z + 8);
+    sun.target.position.set(camTarget.x, 0, camTarget.z);
     renderer.render(scene, camera);
   }
 
@@ -435,5 +575,12 @@ export function createRenderer(parent) {
     return ray.ray.intersectPlane(plane, hit) ? { x: hit.x, z: hit.z } : null;
   }
 
-  return { setTheme, render, screenToGround };
+  // Weltpunkt -> Bildschirmpixel (für NPC-Namen)
+  const pv = new THREE.Vector3();
+  function project(x, y, z) {
+    pv.set(x, y, z).project(camera);
+    return { x: (pv.x * 0.5 + 0.5) * parent.clientWidth, y: (-pv.y * 0.5 + 0.5) * parent.clientHeight, visible: pv.z < 1 };
+  }
+
+  return { setTheme, render, screenToGround, project };
 }

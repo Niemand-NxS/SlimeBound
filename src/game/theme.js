@@ -1,6 +1,11 @@
-// Die Dungeon-Gebiete aus dem Konzept. Das Testgebiet wechselt jede volle Stunde das Gebiet.
-// Gedeckte Farben, bewusst kein Neon.
+// Gebiete. Das Dorf ist fest, die Dungeon-Gebiete wechseln stündlich. Gedeckte Farben, bewusst kein Neon.
 export const HOUR_MS = 3600000;
+
+export const VILLAGE = {
+  id: 'dorf', name: 'Dorf auf der Himmelsinsel',
+  ground: 0x6d8f48, wall: 0x6a6a60, rock: 0x8a8a80, trunk: 0x6a4a30, leaf: 0x4a7a38, island: 0x7a5a3c,
+  sky: 0x8fb5cf, light: 0xfff3d8, enemy: 0x6b4a2e, enemy2: 0x7a3b3b,
+};
 
 export const THEMES = [
   { id: 'wald', name: 'Wurzelwald', ground: 0x56703f, wall: 0x4a4636, rock: 0x7a7766, trunk: 0x5e4630, leaf: 0x3f6b35, island: 0x6a5238, sky: 0x1d2a22, light: 0xfff0cc, enemy: 0x6b4a2e, enemy2: 0x7a3b3b },

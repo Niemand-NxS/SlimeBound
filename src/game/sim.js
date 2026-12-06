@@ -2,119 +2,100 @@
 // step(state, input, dt) ist deterministisch gegeben State + Input -> Grundlage für
 // Client Prediction / Reconciliation und einen späteren autoritativen Server.
 import { mulberry32 } from './rng.js';
-import { themeForHour } from './theme.js';
+import { themeForHour, VILLAGE } from './theme.js';
+import { generateVillage, generateDungeon, solidCell, isSolid, los, flowField, bestStep, flowAt } from './world.js';
 
 export const CFG = {
-  half: 16, // Arena ist ein Quadrat von -half..half
   speed: 5.8,
   accel: 14,
   playerR: 0.7, // Hitbox wächst später NICHT mit der Schleimgröße
   enemyR: 0.55,
   playerHp: 6,
   invuln: 0.8,
-  rollTime: 0.32,
-  rollSpeed: 13,
-  rollCd: 0.9,
+  rollTime: 0.32, rollSpeed: 13, rollCd: 0.9,
   atkCd: 0.38, atkRange: 2.5, atkCos: 0.34, atkDmg: 1, atkKnock: 5,
   heavyCd: 2.2, heavyR: 3.2, heavyDmg: 3, heavyKnock: 11,
   fireCd: 1.4, fireSpeed: 13, fireLife: 1.2, fireDmg: 2, fireSplash: 1.7,
   spitSpeed: 7, spitCd: 2.4,
+  aggroPath: 11, // Wegdistanz in Feldern, ab der Gegner aufwachen
+  talkR: 2.3,
 };
 
-const TAU = Math.PI * 2;
 let uid = 1;
 const nid = () => uid++;
 
-function newPlayer() {
+function newPlayer(world) {
   return {
-    x: 0, z: 0, vx: 0, vz: 0, fx: 0, fz: 1,
+    x: world.spawn.x, z: world.spawn.z, vx: 0, vz: 0, fx: 0, fz: 1,
     hp: CFG.playerHp, maxHp: CFG.playerHp,
     cdAtk: 0, cdHeavy: 0, cdRoll: 0, cdFire: 0,
     rollT: 0, rx: 0, rz: 1, invuln: 0, dead: false,
   };
 }
 
-export function createState(hour, carry = {}) {
-  const rng = mulberry32(((hour * 2654435761) ^ 0x9e3779b9) >>> 0);
-  const obstacles = [];
-  const n = 7 + Math.floor(rng() * 4);
-  const lim = CFG.half - 4; // lässt zwischen Hindernis und Mauer Platz für den Spieler
-  for (let i = 0; i < n; i++) {
-    let x, z, tries = 0;
-    do {
-      x = (rng() * 2 - 1) * lim;
-      z = (rng() * 2 - 1) * lim;
-      tries++;
-    } while (tries < 20 && Math.hypot(x, z) < 5);
-    obstacles.push({ x, z, r: 0.9 + rng() * 0.8, kind: Math.floor(rng() * 3) });
-  }
-  const player = newPlayer();
-  if (carry.hp) player.hp = Math.max(1, Math.min(carry.hp, player.maxHp));
+// mode: 'village' (sicher, nur NPCs) oder 'dungeon' (Räume, Gänge, Gegner)
+export function createState(hour, carry = {}, mode = 'village', salt = 0) {
+  const rng = mulberry32((((hour * 2654435761) ^ 0x9e3779b9) ^ Math.imul(salt, 40503)) >>> 0);
+  const world = mode === 'village' ? generateVillage(mulberry32(12345)) : generateDungeon(rng);
+  const player = newPlayer(world);
+  if (mode === 'dungeon' && carry.hp) player.hp = Math.max(1, Math.min(carry.hp, player.maxHp));
+  const enemies = world.enemySpawns.map((sp) => {
+    const spit = sp.kind === 'spitter';
+    const hp = (spit ? 2 : 3) + (sp.room > 3 ? 1 : 0);
+    return { id: nid(), kind: sp.kind, x: sp.x, z: sp.z, hp, maxHp: hp, speed: spit ? 2.0 : 2.8, kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room };
+  });
   return {
-    hour, theme: themeForHour(hour), rng, half: CFG.half, obstacles,
-    time: 0, wave: 0, waveTimer: 1.2,
-    kills: carry.kills || 0, gold: carry.gold || 0,
-    player, enemies: [], shots: [], eshots: [], loot: [], events: [],
+    mode, hour, salt, rng, world,
+    theme: mode === 'village' ? VILLAGE : themeForHour(hour),
+    time: 0, kills: carry.kills || 0, gold: carry.gold || 0,
+    player, enemies, shots: [], eshots: [], loot: [], events: [],
+    flow: null, flowCell: -1, near: null, travel: null,
+    totalEnemies: enemies.length, cleared: false,
+    talkIdx: {},
   };
 }
 
-function blocked(s, x, z, r) {
-  return s.obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + r);
-}
-
 function resolve(s, o, r) {
-  for (const ob of s.obstacles) {
-    const dx = o.x - ob.x;
-    const dz = o.z - ob.z;
-    const d = Math.hypot(dx, dz) || 0.0001;
-    const min = ob.r + r;
-    if (d < min) {
-      o.x = ob.x + (dx / d) * min;
-      o.z = ob.z + (dz / d) * min;
+  const w = s.world;
+  for (let iter = 0; iter < 2; iter++) {
+    const cx = Math.floor(o.x);
+    const cz = Math.floor(o.z);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ix = cx + dx;
+        const iz = cz + dz;
+        if (!solidCell(w, ix, iz)) continue;
+        const nx = Math.max(ix, Math.min(o.x, ix + 1));
+        const nz = Math.max(iz, Math.min(o.z, iz + 1));
+        const ddx = o.x - nx;
+        const ddz = o.z - nz;
+        const d2 = ddx * ddx + ddz * ddz;
+        if (d2 >= r * r) continue;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          o.x = nx + (ddx / d) * r;
+          o.z = nz + (ddz / d) * r;
+        } else {
+          const l = o.x - ix, rr = ix + 1 - o.x, t = o.z - iz, b = iz + 1 - o.z;
+          const m = Math.min(l, rr, t, b);
+          if (m === l) o.x = ix - r; else if (m === rr) o.x = ix + 1 + r; else if (m === t) o.z = iz - r; else o.z = iz + 1 + r;
+        }
+      }
     }
   }
-  const m = s.half - r;
-  o.x = Math.max(-m, Math.min(m, o.x));
-  o.z = Math.max(-m, Math.min(m, o.z));
 }
 
-function outside(s, x, z) {
-  return Math.abs(x) > s.half - 0.2 || Math.abs(z) > s.half - 0.2;
-}
-
-function spawnWave(s) {
-  s.wave++;
-  const n = Math.min(14, 3 + s.wave * 2);
-  const spitters = s.wave >= 2 ? Math.min(1 + Math.floor((s.wave - 2) / 2), 5) : 0;
-  const hp = 3 + Math.floor(s.wave / 3);
-  for (let i = 0; i < n; i++) {
-    let x = 0, z = 0, tries = 0;
-    do {
-      const side = Math.floor(s.rng() * 4);
-      const t = (s.rng() * 2 - 1) * (s.half - 2);
-      const e = s.half - 1.5;
-      if (side === 0) { x = t; z = -e; } else if (side === 1) { x = t; z = e; } else if (side === 2) { x = -e; z = t; } else { x = e; z = t; }
-      tries++;
-    } while (tries < 10 && blocked(s, x, z, 1));
-    const spit = i < spitters;
-    s.enemies.push({
-      id: nid(), kind: spit ? 'spitter' : 'root', x, z,
-      hp: spit ? 2 + Math.floor(s.wave / 4) : hp, maxHp: spit ? 2 + Math.floor(s.wave / 4) : hp,
-      speed: spit ? 2.0 : 2.7 + Math.min(s.wave * 0.1, 1.2),
-      kx: 0, kz: 0, hitT: 0, shootT: 1 + s.rng() * 1.5,
-    });
-  }
-  s.events.push({ type: 'wave', n: s.wave });
+function wake(s, e) {
+  if (e.aggro) return;
+  e.aggro = true;
+  for (const o of s.enemies) if (!o.aggro && Math.hypot(o.x - e.x, o.z - e.z) < 7) o.aggro = true;
 }
 
 function respawn(s) {
-  s.player = newPlayer();
-  s.enemies = [];
+  s.player = newPlayer(s.world);
   s.shots = [];
   s.eshots = [];
-  s.loot = [];
-  s.wave = Math.max(0, s.wave - 2);
-  s.waveTimer = 1.5;
+  s.travel = 'village'; // Wer fällt, erwacht im Dorf
   s.events.push({ type: 'respawn' });
 }
 
@@ -135,11 +116,12 @@ function hurtPlayer(s, fromX, fromZ) {
   }
 }
 
-function damage(e, dmg, kx, kz) {
+function damage(s, e, dmg, kx, kz) {
   e.hp -= dmg;
   e.hitT = 0.12;
   e.kx += kx;
   e.kz += kz;
+  wake(s, e);
 }
 
 function explode(s, x, z) {
@@ -147,13 +129,14 @@ function explode(s, x, z) {
     const dx = e.x - x;
     const dz = e.z - z;
     const d = Math.hypot(dx, dz) || 0.0001;
-    if (d < CFG.fireSplash + CFG.enemyR) damage(e, CFG.fireDmg, (dx / d) * 6, (dz / d) * 6);
+    if (d < CFG.fireSplash + CFG.enemyR) damage(s, e, CFG.fireDmg, (dx / d) * 6, (dz / d) * 6);
   }
   s.events.push({ type: 'explode', x, z, r: CFG.fireSplash });
 }
 
 export function step(s, inp, dt) {
   const p = s.player;
+  const w = s.world;
   s.time += dt;
   if (p.dead) {
     if (inp.restart) respawn(s);
@@ -208,6 +191,29 @@ export function step(s, inp, dt) {
   p.z += p.vz * dt;
   resolve(s, p, CFG.playerR);
 
+  // Interaktion: Portale und NPCs
+  s.near = null;
+  let nd = CFG.talkR;
+  for (const pt of w.portals) {
+    const d = Math.hypot(pt.x - p.x, pt.z - p.z);
+    if (d < nd) { nd = d; s.near = { type: 'portal', to: pt.to, label: pt.label }; }
+  }
+  for (const n of w.npcs) {
+    const d = Math.hypot(n.x - p.x, n.z - p.z);
+    if (d < nd) { nd = d; s.near = { type: 'npc', npc: n }; }
+  }
+  if (inp.use && s.near && p.rollT <= 0) {
+    if (s.near.type === 'portal') {
+      s.travel = s.near.to;
+      s.events.push({ type: 'travel', to: s.near.to });
+    } else {
+      const n = s.near.npc;
+      const i = (s.talkIdx[n.id] || 0) % n.lines.length;
+      s.talkIdx[n.id] = i + 1;
+      s.events.push({ type: 'talk', id: n.id, name: n.name, role: n.role, text: n.lines[i] });
+    }
+  }
+
   if (p.rollT <= 0) {
     // Normaler Angriff: Schleimhieb im Bogen
     if (inp.atk && p.cdAtk <= 0) {
@@ -217,8 +223,8 @@ export function step(s, inp, dt) {
         const dx = e.x - p.x;
         const dz = e.z - p.z;
         const d = Math.hypot(dx, dz) || 0.0001;
-        if (d < CFG.atkRange + CFG.enemyR && (dx / d) * ax + (dz / d) * az >= CFG.atkCos) {
-          damage(e, CFG.atkDmg, (dx / d) * CFG.atkKnock, (dz / d) * CFG.atkKnock);
+        if (d < CFG.atkRange + CFG.enemyR && (dx / d) * ax + (dz / d) * az >= CFG.atkCos && los(w, p.x, p.z, e.x, e.z)) {
+          damage(s, e, CFG.atkDmg, (dx / d) * CFG.atkKnock, (dz / d) * CFG.atkKnock);
           s.events.push({ type: 'hit', x: e.x, z: e.z });
         }
       }
@@ -231,7 +237,7 @@ export function step(s, inp, dt) {
         const dx = e.x - p.x;
         const dz = e.z - p.z;
         const d = Math.hypot(dx, dz) || 0.0001;
-        if (d < CFG.heavyR + CFG.enemyR) damage(e, CFG.heavyDmg, (dx / d) * CFG.heavyKnock, (dz / d) * CFG.heavyKnock);
+        if (d < CFG.heavyR + CFG.enemyR && los(w, p.x, p.z, e.x, e.z)) damage(s, e, CFG.heavyDmg, (dx / d) * CFG.heavyKnock, (dz / d) * CFG.heavyKnock);
       }
       s.events.push({ type: 'slam', x: p.x, z: p.z, r: CFG.heavyR });
     }
@@ -244,21 +250,48 @@ export function step(s, inp, dt) {
     }
   }
 
+  // Wegfindung: Entfernungsfeld vom Spieler aus (nur neu, wenn er das Feld wechselt)
+  if (s.enemies.length) {
+    const cell = Math.floor(p.z) * w.W + Math.floor(p.x);
+    if (cell !== s.flowCell) {
+      s.flow = flowField(w, p.x, p.z, s.flow);
+      s.flowCell = cell;
+    }
+  }
+
   // Gegner
   for (const e of s.enemies) {
+    if (!e.aggro) {
+      const fd = flowAt(w, s.flow, e.x, e.z);
+      if (fd >= 0 && fd <= CFG.aggroPath) wake(s, e);
+    }
     const dx = p.x - e.x;
     const dz = p.z - e.z;
     const d = Math.hypot(dx, dz) || 0.0001;
-    let mvx = dx / d;
-    let mvz = dz / d;
-    if (e.kind === 'spitter') {
-      if (d < 5) { mvx = -mvx; mvz = -mvz; } else if (d < 8) { const t = mvx; mvx = -mvz * 0.6; mvz = t * 0.6; }
-      e.shootT -= dt;
-      if (e.shootT <= 0 && d < 12) {
-        e.shootT = CFG.spitCd;
-        const a = Math.atan2(dz, dx) + (s.rng() - 0.5) * 0.12;
-        s.eshots.push({ id: nid(), x: e.x, z: e.z, vx: Math.cos(a) * CFG.spitSpeed, vz: Math.sin(a) * CFG.spitSpeed, life: 3 });
-        s.events.push({ type: 'spit', x: e.x, z: e.z });
+    let mvx = 0;
+    let mvz = 0;
+    if (e.aggro) {
+      const seen = los(w, e.x, e.z, p.x, p.z);
+      let tx = p.x;
+      let tz = p.z;
+      if (!seen) {
+        const st = bestStep(w, s.flow, e.x, e.z);
+        if (st) { tx = st.x; tz = st.z; }
+      }
+      const ddx = tx - e.x;
+      const ddz = tz - e.z;
+      const dd = Math.hypot(ddx, ddz) || 0.0001;
+      mvx = ddx / dd;
+      mvz = ddz / dd;
+      if (e.kind === 'spitter' && seen) {
+        if (d < 5) { mvx = -dx / d; mvz = -dz / d; } else if (d < 8) { mvx = (-dz / d) * 0.6; mvz = (dx / d) * 0.6; }
+        e.shootT -= dt;
+        if (e.shootT <= 0 && d < 12) {
+          e.shootT = CFG.spitCd;
+          const a = Math.atan2(dz, dx) + (s.rng() - 0.5) * 0.12;
+          s.eshots.push({ id: nid(), x: e.x, z: e.z, vx: Math.cos(a) * CFG.spitSpeed, vz: Math.sin(a) * CFG.spitSpeed, life: 3 });
+          s.events.push({ type: 'spit', x: e.x, z: e.z });
+        }
       }
     }
     e.x += (mvx * e.speed + e.kx) * dt;
@@ -274,6 +307,7 @@ export function step(s, inp, dt) {
     for (let j = i + 1; j < s.enemies.length; j++) {
       const a = s.enemies[i];
       const b = s.enemies[j];
+      if (!a.aggro && !b.aggro) continue; // Schlafende bleiben stehen
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d = Math.hypot(dx, dz) || 0.0001;
@@ -282,6 +316,8 @@ export function step(s, inp, dt) {
         const push = (min - d) / 2;
         a.x -= (dx / d) * push; a.z -= (dz / d) * push;
         b.x += (dx / d) * push; b.z += (dz / d) * push;
+        resolve(s, a, CFG.enemyR);
+        resolve(s, b, CFG.enemyR);
       }
     }
   }
@@ -292,7 +328,7 @@ export function step(s, inp, dt) {
     sh.x += sh.vx * dt;
     sh.z += sh.vz * dt;
     sh.life -= dt;
-    let boom = sh.life <= 0 || outside(s, sh.x, sh.z) || blocked(s, sh.x, sh.z, 0.2);
+    let boom = sh.life <= 0 || isSolid(w, sh.x, sh.z);
     if (!boom) boom = s.enemies.some((e) => Math.hypot(sh.x - e.x, sh.z - e.z) < CFG.enemyR + 0.3);
     if (boom) explode(s, sh.x, sh.z);
     else keep.push(sh);
@@ -305,7 +341,7 @@ export function step(s, inp, dt) {
     sh.x += sh.vx * dt;
     sh.z += sh.vz * dt;
     sh.life -= dt;
-    if (sh.life <= 0 || outside(s, sh.x, sh.z) || blocked(s, sh.x, sh.z, 0.15)) continue;
+    if (sh.life <= 0 || isSolid(w, sh.x, sh.z)) continue;
     if (Math.hypot(sh.x - p.x, sh.z - p.z) < CFG.playerR + 0.2) {
       hurtPlayer(s, sh.x - sh.vx, sh.z - sh.vz);
       continue;
@@ -326,6 +362,11 @@ export function step(s, inp, dt) {
     s.events.push({ type: 'kill', x: e.x, z: e.z });
   }
   s.enemies = alive;
+  if (s.mode === 'dungeon' && !s.cleared && s.totalEnemies > 0 && s.enemies.length === 0) {
+    s.cleared = true;
+    s.gold += 5;
+    s.events.push({ type: 'cleared' });
+  }
 
   // Loot einsammeln
   const rest = [];
@@ -346,15 +387,4 @@ export function step(s, inp, dt) {
     }
   }
   s.loot = rest;
-
-  // Nächste Welle
-  if (s.enemies.length === 0) {
-    s.waveTimer -= dt;
-    if (s.waveTimer <= 0) {
-      spawnWave(s);
-      s.waveTimer = 2;
-    }
-  } else {
-    s.waveTimer = 2;
-  }
 }

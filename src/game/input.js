@@ -2,12 +2,13 @@
 // Liefert ein einheitliches Input-Objekt in WELT-Koordinaten (Kamera ist isometrisch gedreht).
 const DEAD = 0.18;
 const dz = (v) => (Math.abs(v) > DEAD ? v : 0);
-const ACTS = ['atk', 'heavy', 'roll', 'fire'];
+const ACTS = ['atk', 'heavy', 'roll', 'fire', 'use'];
 const KEYS = {
   atk: ['KeyJ'],
   heavy: ['KeyK'],
   roll: ['Space', 'ShiftLeft', 'ShiftRight'],
   fire: ['KeyQ', 'KeyF'],
+  use: ['KeyE'],
 };
 
 // Bildschirm (rechts, unten) -> Welt (x, z) bei Kamera auf (1,1,1) blickend
@@ -15,8 +16,8 @@ const toWorld = (sx, sy) => ({ x: (sx + sy) / Math.SQRT2, z: (-sx + sy) / Math.S
 
 export function createInput(area, btns) {
   const keys = new Set();
-  const held = { atk: false, heavy: false, roll: false, fire: false };
-  const latch = { atk: false, heavy: false, roll: false, fire: false };
+  const held = { atk: false, heavy: false, roll: false, fire: false, use: false };
+  const latch = { atk: false, heavy: false, roll: false, fire: false, use: false };
   const st = { ptr: null, ptrT: -1e9, mouseBtn: 0, restart: false, joy: null, joyVec: { x: 0, y: 0 } };
 
   addEventListener('keydown', (e) => {
@@ -124,6 +125,7 @@ export function createInput(area, btns) {
         on.heavy = on.heavy || b(5) || b(1);
         on.roll = on.roll || b(0);
         on.fire = on.fire || b(6) || b(3);
+        on.use = on.use || b(4);
         restart = restart || b(9);
       }
 
@@ -138,7 +140,7 @@ export function createInput(area, btns) {
       }
       st.restart = false;
       for (const a of ACTS) latch[a] = false;
-      return { mx: m.x, mz: m.z, ax, az, atk: on.atk, heavy: on.heavy, roll: on.roll, fire: on.fire, restart };
+      return { mx: m.x, mz: m.z, ax, az, atk: on.atk, heavy: on.heavy, roll: on.roll, fire: on.fire, use: on.use, restart };
     },
   };
 }

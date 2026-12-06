@@ -25,8 +25,13 @@ Architektur: `src/game/sim.js` (reine Simulation, deterministisch, ohne Renderin
 Getestet: `npm test` (6 Simulationstests inkl. 3-Minuten-Bot), `npm run build`. Rendering und Eingabe wurden noch nicht im Browser gespielt.
 Bekannt: noch kein Multiplayer-Sync, keine Speicherung des Spielstands, kein Sound; Fähigkeitsnamen und Werte sind Platzhalter.
 
-### Phase 1 (überarbeitet nach Master-Prompt)
-Neu: isometrische Voxel-Welt (schwebende Insel, 5 Gebiete aus dem Konzept, wechseln stündlich), würfelig-glibbriger Feuerschleim mit Feder-Verformung und Hüpfen, Hieb, Aufschlag, Ausweichrolle, Feuerball, zwei Gegnertypen (Wurzling, Spuck-Pflanze), Loot, Partikel. Plan: `docs/PLAN.md`.
-Steuerung: WASD, J/Linksklick Hieb, K/Rechtsklick Aufschlag, Leertaste Rolle, Q Feuerball; Touch und Gamepad ebenfalls.
-Getestet: `npm test` (8 Tests), Build, Headless-Render ohne Konsolenfehler (Screenshots geprüft). Nicht getestet: Touch und Gamepad auf echten Geräten.
-Bekannt: Schleim kann hinter hohen Objekten verdeckt sein; nur Feuerschleim; kein Multiplayer-Sync, kein Speicherstand, kein Sound.
+### Phase 1 (überarbeitet nach Feedback)
+Neu:
+- **Start im Dorf** auf der schwebenden Himmelsinsel: keine Gegner, sechs NPCs mit Namen (Schmiedin, Händler, Magierin, Gildenmeister, Wirtin, Portalwächter), Gebäude, Brunnen, Bäume. NPCs sprechen mit E; Funktionen wie Handel und Schmieden folgen in Phase 2 und 4.
+- **Dungeon aus Räumen und Gängen** (zufällig, pro Durchlauf und Stunde anderes Layout, Gebiet wechselt stündlich): schlafende Gegnergruppen, Wegfindung durch die Gänge, Säulen, Rückportal ins Dorf. Wer fällt, erwacht im Dorf.
+- **Voxel-Schleim**: Körper aus einzelnen glänzenden Gel-Würfeln, die einzeln wabbeln und der Bewegung nachhinken, dazu Feder-Verformung, Hüpfen und Rolle.
+- Kampf: Hieb, Aufschlag, Rolle, Feuerball; Wurzlinge und Spuck-Pflanzen.
+Plan: `docs/PLAN.md`. Steuerung: WASD, J/Linksklick, K/Rechtsklick, Leertaste, Q, E; Touch und Gamepad ebenfalls.
+Test-URLs: `?start=dungeon` startet im Dungeon, `?h=N` erzwingt ein Gebiet.
+Getestet: `npm test` (13 Tests: Karten-Erreichbarkeit, Wandkollision, Wegfindung, Kampf, Portale/NPCs, 3-Minuten-Bot), Build, Headless-Render von Dorf und Dungeon ohne Konsolenfehler. Nicht getestet: Touch/Gamepad auf echten Geräten.
+Bekannt: **andere Spieler im Dorf fehlen noch** (kommt mit dem Multiplayer, Phase 5); Wände können Sicht teilweise verdecken; nur Feuerschleim; kein Speicherstand, kein Sound.
