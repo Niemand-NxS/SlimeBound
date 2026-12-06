@@ -11,16 +11,21 @@
       #hud { position: fixed; top: 10px; left: 12px; pointer-events: none; background: rgba(28, 24, 18, .55); padding: 8px 12px; border-radius: 10px; line-height: 1.5; font-size: 14px; }
       #hearts { font-size: 22px; color: #d9604c; letter-spacing: 2px; }
       #net { opacity: .6; font-size: 12px; }
-      #toast { position: fixed; top: 16%; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: 600; text-shadow: 0 2px 6px #000; pointer-events: none; opacity: 0; transition: opacity .4s; }
+      #toast { position: fixed; top: 16%; left: 0; right: 0; text-align: center; font-size: 24px; font-weight: 700; text-shadow: 0 2px 6px #000; pointer-events: none; opacity: 0; transition: opacity .4s; }
       #death { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; background: rgba(20, 14, 10, .55); font-size: 34px; font-weight: 700; pointer-events: none; }
       #death small { display: block; font-size: 15px; font-weight: 400; opacity: .8; margin-top: 8px; }
       #help { position: fixed; bottom: 10px; left: 12px; font-size: 12px; opacity: .55; pointer-events: none; }
-      #controls { position: fixed; inset: 0; pointer-events: none; }
-      .joy-base { display: none; position: fixed; width: 110px; height: 110px; border-radius: 50%; background: rgba(239, 230, 210, .15); border: 2px solid rgba(239, 230, 210, .35); }
+      #abilities { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+      .ab { position: relative; width: 70px; height: 70px; border-radius: 14px; overflow: hidden; background: rgba(28, 24, 18, .7); border: 2px solid rgba(239, 230, 210, .35); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; touch-action: none; cursor: pointer; --cd: 0%; }
+      .ab small { font-size: 10px; font-weight: 400; opacity: .7; }
+      .ab i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--cd); background: rgba(0, 0, 0, .55); pointer-events: none; }
+      .joy-base { display: none; position: fixed; width: 110px; height: 110px; border-radius: 50%; background: rgba(239, 230, 210, .15); border: 2px solid rgba(239, 230, 210, .35); pointer-events: none; }
       .joy-knob { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; border-radius: 50%; background: rgba(239, 230, 210, .45); }
-      .abtn { position: fixed; right: 18px; width: 86px; height: 86px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(111, 179, 106, .6); border: 2px solid rgba(239, 230, 210, .5); font-size: 14px; font-weight: 600; pointer-events: auto; touch-action: none; }
-      .abtn.b1 { bottom: 120px; }
-      .abtn.b2 { bottom: 24px; right: 112px; background: rgba(176, 140, 80, .6); }
+      @media (pointer: coarse) {
+        #abilities { left: auto; right: 14px; bottom: 14px; transform: none; display: grid; grid-template-columns: 84px 84px; gap: 10px; }
+        .ab { width: 84px; height: 84px; }
+        .ab small, #help { display: none; }
+      }
     </style>
   </head>
   <body>
@@ -32,9 +37,14 @@
       <div id="net">Verbinde …</div>
     </div>
     <div id="toast"></div>
-    <div id="death"><div>Zerplatscht<small>Leertaste / Tippen zum Neustart</small></div></div>
-    <div id="help">WASD / Stick: bewegen · Leertaste / Linksklick: Schleimschuss · E / Rechtsklick: Schleimschlag</div>
-    <div id="controls"></div>
+    <div id="death"><div>Zerplatscht<small>Enter / Tippen zum Neustart</small></div></div>
+    <div id="help">WASD: bewegen · J / Linksklick: Hieb · K / Rechtsklick: Aufschlag · Leertaste: Rolle · Q: Feuerball</div>
+    <div id="abilities">
+      <div class="ab" data-k="atk">Hieb<small>J / LMB</small><i></i></div>
+      <div class="ab" data-k="heavy">Aufschlag<small>K / RMB</small><i></i></div>
+      <div class="ab" data-k="roll">Rolle<small>Leertaste</small><i></i></div>
+      <div class="ab" data-k="fire">Feuerball<small>Q</small><i></i></div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

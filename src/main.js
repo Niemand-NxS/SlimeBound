@@ -1,19 +1,21 @@
 import { ensureSignedIn } from './firebase/index.js';
-import { createState, step } from './game/sim.js';
+import { createState, step, CFG } from './game/sim.js';
 import { HOUR_MS } from './game/theme.js';
 import { createRenderer } from './game/render.js';
 import { createInput } from './game/input.js';
 
 const STEP = 1 / 60;
 const $ = (id) => document.getElementById(id);
+const q = (k) => document.querySelector(`[data-k="${k}"]`);
 
-// ?h=3 erzwingt eine feste Dungeon-Stunde (zum Testen der Verwandlungen)
+// ?h=3 erzwingt ein festes Gebiet (zum Testen der stündlichen Verwandlung)
 const forcedParam = new URLSearchParams(location.search).get('h');
 const forced = forcedParam !== null && !Number.isNaN(parseInt(forcedParam, 10)) ? parseInt(forcedParam, 10) : null;
 const currentHour = () => (forced !== null ? forced : Math.floor(Date.now() / HOUR_MS));
 
 const renderer = createRenderer($('game'));
-const input = createInput($('game'), $('controls'));
+const slots = { atk: q('atk'), heavy: q('heavy'), roll: q('roll'), fire: q('fire') };
+const input = createInput($('game'), slots);
 let state = createState(currentHour());
 renderer.setTheme(state);
 
@@ -25,7 +27,7 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.style.opacity = 0), 3500);
 }
-toast(`Dungeon: ${state.theme.name}`);
+toast(state.theme.name);
 
 // Backend im Hintergrund: Solo-Spiel läuft immer, auch ohne Verbindung
 ensureSignedIn()
@@ -43,9 +45,13 @@ function nearestEnemy(s) {
   return best;
 }
 
-function fmt(ms) {
+const fmt = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function setCd(el, cd, max) {
+  el.style.setProperty('--cd', Math.min(1, cd / max) * 100 + '%');
 }
 
 let last = performance.now();
@@ -55,12 +61,12 @@ function frame(now) {
   last = now;
   acc += dt;
 
-  // Stündliche Verwandlung des Dungeons
+  // Stündliche Verwandlung des Gebiets
   const h = currentHour();
   if (h !== state.hour) {
     state = createState(h, { gold: state.gold, kills: state.kills, hp: state.player.hp });
     renderer.setTheme(state);
-    toast(`Das Dungeon verwandelt sich: ${state.theme.name}`);
+    toast(`Das Gebiet verwandelt sich: ${state.theme.name}`);
   }
 
   const inp = input.read(renderer.screenToGround, state.player);
@@ -78,7 +84,10 @@ function frame(now) {
   $('stats').textContent = `Gold ${state.gold}  ·  Welle ${state.wave}  ·  Besiegt ${state.kills}`;
   $('theme').textContent = forced !== null ? `${state.theme.name} (Testmodus)` : `${state.theme.name} · Wandlung in ${fmt((state.hour + 1) * HOUR_MS - Date.now())}`;
   $('death').style.display = p.dead ? 'flex' : 'none';
-  input.setCooldowns(p.cd1, p.cd2);
+  setCd(slots.atk, p.cdAtk, CFG.atkCd);
+  setCd(slots.heavy, p.cdHeavy, CFG.heavyCd);
+  setCd(slots.roll, p.cdRoll, CFG.rollCd);
+  setCd(slots.fire, p.cdFire, CFG.fireCd);
 
   renderer.render(state, dt);
   requestAnimationFrame(frame);

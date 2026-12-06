@@ -24,3 +24,9 @@ Neu: 3D-Slime (Three.js), Steuerung per Tastatur/Maus, Touch (Joystick + 2 Butto
 Architektur: `src/game/sim.js` (reine Simulation, deterministisch, ohne Rendering), `render.js`, `input.js`.
 Getestet: `npm test` (6 Simulationstests inkl. 3-Minuten-Bot), `npm run build`. Rendering und Eingabe wurden noch nicht im Browser gespielt.
 Bekannt: noch kein Multiplayer-Sync, keine Speicherung des Spielstands, kein Sound; Fähigkeitsnamen und Werte sind Platzhalter.
+
+### Phase 1 (überarbeitet nach Master-Prompt)
+Neu: isometrische Voxel-Welt (schwebende Insel, 5 Gebiete aus dem Konzept, wechseln stündlich), würfelig-glibbriger Feuerschleim mit Feder-Verformung und Hüpfen, Hieb, Aufschlag, Ausweichrolle, Feuerball, zwei Gegnertypen (Wurzling, Spuck-Pflanze), Loot, Partikel. Plan: `docs/PLAN.md`.
+Steuerung: WASD, J/Linksklick Hieb, K/Rechtsklick Aufschlag, Leertaste Rolle, Q Feuerball; Touch und Gamepad ebenfalls.
+Getestet: `npm test` (8 Tests), Build, Headless-Render ohne Konsolenfehler (Screenshots geprüft). Nicht getestet: Touch und Gamepad auf echten Geräten.
+Bekannt: Schleim kann hinter hohen Objekten verdeckt sein; nur Feuerschleim; kein Multiplayer-Sync, kein Speicherstand, kein Sound.

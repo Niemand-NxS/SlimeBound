@@ -1,13 +1,13 @@
-// Das Dungeon verwandelt sich jede volle Stunde. Gedeckte, erdige Farben.
+// Die Dungeon-Gebiete aus dem Konzept. Das Testgebiet wechselt jede volle Stunde das Gebiet.
+// Gedeckte Farben, bewusst kein Neon.
 export const HOUR_MS = 3600000;
 
 export const THEMES = [
-  { id: 'moos', name: 'Moosgrotte', ground: 0x4b5a3a, wall: 0x3a3f33, rock: 0x6e6a5c, fog: 0x1f2a1e, light: 0xfff2d0, enemy: 0x7a3b2e },
-  { id: 'glut', name: 'Glutkeller', ground: 0x4a3a33, wall: 0x2e2522, rock: 0x6b4a3a, fog: 0x2a1a14, light: 0xffc890, enemy: 0x8a8f99 },
-  { id: 'eis', name: 'Eishöhle', ground: 0x8fa3ad, wall: 0x62737c, rock: 0xb9c8cf, fog: 0x2c3a42, light: 0xe6f1f7, enemy: 0x5a4a6b },
-  { id: 'pilz', name: 'Pilzhain', ground: 0x5a4a45, wall: 0x3c302d, rock: 0x8a6a5a, fog: 0x241c24, light: 0xf3dcc8, enemy: 0x4f6b3a },
-  { id: 'kristall', name: 'Kristallmine', ground: 0x4a5560, wall: 0x2f3841, rock: 0x6f8590, fog: 0x1a2229, light: 0xdbe7ee, enemy: 0x9a5a2e },
-  { id: 'sumpf', name: 'Sumpf', ground: 0x555a33, wall: 0x3a3d26, rock: 0x6a6b4a, fog: 0x22251a, light: 0xeee6b8, enemy: 0x6b3550 },
+  { id: 'wald', name: 'Wurzelwald', ground: 0x56703f, wall: 0x4a4636, rock: 0x7a7766, trunk: 0x5e4630, leaf: 0x3f6b35, island: 0x6a5238, sky: 0x1d2a22, light: 0xfff0cc, enemy: 0x6b4a2e, enemy2: 0x7a3b3b },
+  { id: 'kristall', name: 'Kristallhöhlen', ground: 0x4c5662, wall: 0x2f3841, rock: 0x6f8590, trunk: 0x5a6b78, leaf: 0x7fa6b8, island: 0x3b434b, sky: 0x151c22, light: 0xdbe7ee, enemy: 0x6e7f8c, enemy2: 0x9a6a3a },
+  { id: 'glut', name: 'Glutkluft', ground: 0x5a4036, wall: 0x2e2522, rock: 0x6b4a3a, trunk: 0x3b2a24, leaf: 0xb4502e, island: 0x3a2a24, sky: 0x241410, light: 0xffc890, enemy: 0x5d6068, enemy2: 0x8a7a4a },
+  { id: 'tempel', name: 'Vergessener Tempel', ground: 0x8a7e63, wall: 0x6a6048, rock: 0xa89c80, trunk: 0x7a6e56, leaf: 0x6a8a5a, island: 0x6a5e46, sky: 0x2b2820, light: 0xfff2d6, enemy: 0x8f8470, enemy2: 0x58704a },
+  { id: 'schatten', name: 'Schattenreich', ground: 0x3b3646, wall: 0x241f2d, rock: 0x4d4660, trunk: 0x2f2a3a, leaf: 0x6a5a8a, island: 0x2a2634, sky: 0x100e15, light: 0xc9c0e0, enemy: 0x4a3f5c, enemy2: 0x7a4a5a },
 ];
 
 export function themeForHour(hour) {

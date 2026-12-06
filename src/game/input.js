@@ -1,18 +1,32 @@
-// Eingabe: Tastatur, Maus, Touch (Joystick + 2 Buttons) und Gamepad -> ein einheitliches Input-Objekt.
+// Eingabe: Tastatur, Maus, Touch (Joystick + Fähigkeiten-Buttons) und Gamepad.
+// Liefert ein einheitliches Input-Objekt in WELT-Koordinaten (Kamera ist isometrisch gedreht).
 const DEAD = 0.18;
 const dz = (v) => (Math.abs(v) > DEAD ? v : 0);
+const ACTS = ['atk', 'heavy', 'roll', 'fire'];
+const KEYS = {
+  atk: ['KeyJ'],
+  heavy: ['KeyK'],
+  roll: ['Space', 'ShiftLeft', 'ShiftRight'],
+  fire: ['KeyQ', 'KeyF'],
+};
 
-export function createInput(area, controlsRoot) {
+// Bildschirm (rechts, unten) -> Welt (x, z) bei Kamera auf (1,1,1) blickend
+const toWorld = (sx, sy) => ({ x: (sx + sy) / Math.SQRT2, z: (-sx + sy) / Math.SQRT2 });
+
+export function createInput(area, btns) {
   const keys = new Set();
-  const st = { ptr: null, ptrT: -1e9, mouseBtn: 0, restart: false, joy: null, joyVec: { x: 0, y: 0 }, t1: false, t2: false };
+  const held = { atk: false, heavy: false, roll: false, fire: false };
+  const latch = { atk: false, heavy: false, roll: false, fire: false };
+  const st = { ptr: null, ptrT: -1e9, mouseBtn: 0, restart: false, joy: null, joyVec: { x: 0, y: 0 } };
 
   addEventListener('keydown', (e) => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (!e.repeat) for (const a of ACTS) if (KEYS[a].includes(e.code)) latch[a] = true;
     keys.add(e.code);
-    if (e.code === 'Space' || e.code === 'Enter') st.restart = true;
+    if (e.code === 'Enter') st.restart = true;
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => { keys.clear(); st.mouseBtn = 0; });
+  addEventListener('blur', () => { keys.clear(); st.mouseBtn = 0; for (const a of ACTS) held[a] = false; });
 
   area.style.touchAction = 'none';
   area.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -22,35 +36,30 @@ export function createInput(area, controlsRoot) {
     return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
   };
 
-  // Touch-UI nur auf Touch-Geräten
-  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  let joyBase = null, joyKnob = null, btn1 = null, btn2 = null;
-  if (isTouch) {
-    joyBase = document.createElement('div');
-    joyBase.className = 'joy-base';
-    joyKnob = document.createElement('div');
-    joyKnob.className = 'joy-knob';
-    joyBase.appendChild(joyKnob);
-    controlsRoot.appendChild(joyBase);
-    const mk = (cls, label, key) => {
-      const b = document.createElement('div');
-      b.className = 'abtn ' + cls;
-      b.textContent = label;
-      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); b.setPointerCapture(e.pointerId); st[key] = true; });
-      const up = () => { st[key] = false; };
-      b.addEventListener('pointerup', up);
-      b.addEventListener('pointercancel', up);
-      controlsRoot.appendChild(b);
-      return b;
-    };
-    btn1 = mk('b1', 'Schuss', 't1');
-    btn2 = mk('b2', 'Schlag', 't2');
+  // Ability-Buttons (funktionieren per Maus und Touch)
+  for (const a of ACTS) {
+    const b = btns[a];
+    if (!b) continue;
+    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); b.setPointerCapture(e.pointerId); held[a] = true; latch[a] = true; });
+    const up = () => { held[a] = false; };
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
   }
+
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const joyBase = document.createElement('div');
+  joyBase.className = 'joy-base';
+  const joyKnob = document.createElement('div');
+  joyKnob.className = 'joy-knob';
+  joyBase.appendChild(joyKnob);
+  document.body.appendChild(joyBase);
 
   area.addEventListener('pointerdown', (e) => {
     st.restart = true;
     if (e.pointerType === 'mouse') {
-      st.mouseBtn |= e.button === 2 ? 2 : 1;
+      const b = e.button === 2 ? 2 : 1;
+      st.mouseBtn |= b;
+      latch[b === 2 ? 'heavy' : 'atk'] = true;
       st.ptr = ndc(e);
       st.ptrT = performance.now();
     } else if (isTouch && !st.joy && e.clientX < innerWidth * 0.55) {
@@ -87,40 +96,49 @@ export function createInput(area, controlsRoot) {
   area.addEventListener('pointercancel', end);
 
   return {
-    // groundFn(ndcX, ndcY) -> {x,z} Punkt auf dem Boden unter dem Mauszeiger
+    // groundFn(ndcX, ndcY) -> {x,z}: Punkt auf dem Boden unter dem Mauszeiger
     read(groundFn, player) {
       const now = performance.now();
-      let mx = 0, mz = 0, ax = 0, az = 0;
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-      if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
-      mx += st.joyVec.x;
-      mz += st.joyVec.y;
-      let a1 = keys.has('Space') || (st.mouseBtn & 1) !== 0 || st.t1;
-      let a2 = keys.has('KeyE') || keys.has('ShiftLeft') || keys.has('ShiftRight') || (st.mouseBtn & 2) !== 0 || st.t2;
+      let sx = 0, sy = 0, gx = 0, gy = 0;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) sx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) sx += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) sy -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) sy += 1;
+      sx += st.joyVec.x;
+      sy += st.joyVec.y;
+
+      const on = {};
+      for (const a of ACTS) on[a] = held[a] || latch[a] || KEYS[a].some((c) => keys.has(c));
+      if (st.mouseBtn & 1) on.atk = true;
+      if (st.mouseBtn & 2) on.heavy = true;
       let restart = st.restart;
 
       const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
       if (gp) {
-        mx += dz(gp.axes[0] || 0);
-        mz += dz(gp.axes[1] || 0);
-        ax = dz(gp.axes[2] || 0);
-        az = dz(gp.axes[3] || 0);
-        a1 = a1 || !!(gp.buttons[0] && gp.buttons[0].pressed) || !!(gp.buttons[7] && gp.buttons[7].pressed);
-        a2 = a2 || !!(gp.buttons[2] && gp.buttons[2].pressed) || !!(gp.buttons[1] && gp.buttons[1].pressed) || !!(gp.buttons[6] && gp.buttons[6].pressed);
-        restart = restart || !!(gp.buttons[9] && gp.buttons[9].pressed);
+        sx += dz(gp.axes[0] || 0);
+        sy += dz(gp.axes[1] || 0);
+        gx = dz(gp.axes[2] || 0);
+        gy = dz(gp.axes[3] || 0);
+        const b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+        on.atk = on.atk || b(7) || b(2);
+        on.heavy = on.heavy || b(5) || b(1);
+        on.roll = on.roll || b(0);
+        on.fire = on.fire || b(6) || b(3);
+        restart = restart || b(9);
       }
-      if (!ax && !az && st.ptr && now - st.ptrT < 3000) {
+
+      const m = toWorld(sx, sy);
+      let ax = 0, az = 0;
+      if (gx || gy) {
+        const g = toWorld(gx, gy);
+        ax = g.x; az = g.z;
+      } else if (st.ptr && now - st.ptrT < 3000) {
         const g = groundFn(st.ptr.x, st.ptr.y);
         if (g) { ax = g.x - player.x; az = g.z - player.z; }
       }
       st.restart = false;
-      return { mx, mz, ax, az, a1, a2, restart };
-    },
-    setCooldowns(r1, r2) {
-      if (btn1) btn1.style.opacity = r1 > 0 ? 0.45 : 1;
-      if (btn2) btn2.style.opacity = r2 > 0 ? 0.45 : 1;
+      for (const a of ACTS) latch[a] = false;
+      return { mx: m.x, mz: m.z, ax, az, atk: on.atk, heavy: on.heavy, roll: on.roll, fire: on.fire, restart };
     },
   };
 }
