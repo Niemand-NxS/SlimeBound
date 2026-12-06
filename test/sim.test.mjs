@@ -77,14 +77,26 @@ test('Portal im Dorf führt in den Dungeon, NPC spricht', () => {
   const s = createState(0, {}, 'village');
   const pt = s.world.portals[0];
   s.player.x = pt.x; s.player.z = pt.z + 0.8;
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
   step(s, { ...idle, use: true }, DT);
   assert.equal(s.travel, 'dungeon');
   const t = createState(0, {}, 'village');
   const n = t.world.npcs[0];
   t.player.x = n.x - 1; t.player.z = n.z;
+  for (let i = 0; i < 40; i++) step(t, idle, DT);
   step(t, { ...idle, use: true }, DT);
   const ev = t.events.find((e) => e.type === 'talk');
   assert.ok(ev && ev.text.length > 5);
+});
+
+test('Im Dungeon landet man nicht neben dem Rückportal und wird nicht sofort zurückgeschickt', () => {
+  for (let h = 0; h < 25; h++) {
+    const s = createState(h, {}, 'dungeon', h);
+    const pt = s.world.portals[0];
+    assert.ok(Math.hypot(s.player.x - pt.x, s.player.z - pt.z) > CFG.talkR + 0.5);
+    for (let i = 0; i < 90; i++) step(s, { ...idle, use: true }, DT);
+    assert.equal(s.travel, null);
+  }
 });
 
 test('Hieb trifft nur Gegner im Bogen vor dem Spieler', () => {
@@ -140,6 +152,9 @@ test('Spuck-Gegner schießt und trifft; Tod führt zurück ins Dorf', () => {
   s.enemies.push(e);
   for (let i = 0; i < 180 && !s.player.dead; i++) step(s, idle, DT);
   assert.equal(s.player.dead, true);
+  step(s, { ...idle, restart: true }, DT);
+  assert.equal(s.player.dead, true, 'kurze Sperre nach dem Tod');
+  for (let i = 0; i < 60; i++) step(s, idle, DT);
   step(s, { ...idle, restart: true }, DT);
   assert.equal(s.player.dead, false);
   assert.equal(s.travel, 'village');

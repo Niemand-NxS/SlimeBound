@@ -113,6 +113,7 @@ export function createInput(area, btns) {
       if (st.mouseBtn & 1) on.atk = true;
       if (st.mouseBtn & 2) on.heavy = true;
       let restart = st.restart;
+      on.use = latch.use; // Nutzen zählt nur als einzelner Tastendruck, nie gehalten
 
       const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
       if (gp) {
@@ -125,7 +126,9 @@ export function createInput(area, btns) {
         on.heavy = on.heavy || b(5) || b(1);
         on.roll = on.roll || b(0);
         on.fire = on.fire || b(6) || b(3);
-        on.use = on.use || b(4);
+        const gpUse = b(4);
+        if (gpUse && !st.gpUse) on.use = true;
+        st.gpUse = gpUse;
         restart = restart || b(9);
       }
 

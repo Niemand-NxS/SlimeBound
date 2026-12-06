@@ -76,6 +76,7 @@ const fmt = (ms) => {
 };
 const setCd = (el, cd, max) => el.style.setProperty('--cd', Math.min(1, cd / max) * 100 + '%');
 
+let heartsKey = '';
 let last = performance.now();
 let acc = 0;
 function frame(now) {
@@ -101,7 +102,10 @@ function frame(now) {
 
   const p = state.player;
   const village = state.mode === 'village';
-  $('hearts').textContent = '♥'.repeat(Math.max(0, p.hp)) + '♡'.repeat(Math.max(0, p.maxHp - p.hp));
+  if (heartsKey !== p.hp + '/' + p.maxHp) {
+    heartsKey = p.hp + '/' + p.maxHp;
+    $('hearts').innerHTML = Array.from({ length: p.maxHp }, (_, i) => `<div class="heart${i < p.hp ? ' full' : ''}"></div>`).join('');
+  }
   $('stats').textContent = village
     ? `Gold ${state.gold}  ·  Besiegt ${state.kills}`
     : `Gold ${state.gold}  ·  Besiegt ${state.kills}  ·  Gegner übrig ${state.enemies.length}`;
@@ -115,6 +119,7 @@ function frame(now) {
 
   const near = state.near;
   slots.use.classList.toggle('on', !!near);
+  $('hint').style.display = near ? 'block' : 'none';
   $('hint').textContent = near ? (near.type === 'portal' ? `E – ${near.label}` : `E – Mit ${near.npc.name} sprechen`) : '';
   for (const l of labels) {
     const d = Math.hypot(l.n.x - p.x, l.n.z - p.z);
@@ -127,3 +132,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
+window.__slimebound = { get state() { return state; } };

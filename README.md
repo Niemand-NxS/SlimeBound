@@ -29,7 +29,9 @@ Bekannt: noch kein Multiplayer-Sync, keine Speicherung des Spielstands, kein Sou
 Neu:
 - **Start im Dorf** auf der schwebenden Himmelsinsel: keine Gegner, sechs NPCs mit Namen (Schmiedin, Händler, Magierin, Gildenmeister, Wirtin, Portalwächter), Gebäude, Brunnen, Bäume. NPCs sprechen mit E; Funktionen wie Handel und Schmieden folgen in Phase 2 und 4.
 - **Dungeon aus Räumen und Gängen** (zufällig, pro Durchlauf und Stunde anderes Layout, Gebiet wechselt stündlich): schlafende Gegnergruppen, Wegfindung durch die Gänge, Säulen, Rückportal ins Dorf. Wer fällt, erwacht im Dorf.
-- **Voxel-Schleim**: Körper aus einzelnen glänzenden Gel-Würfeln, die einzeln wabbeln und der Bewegung nachhinken, dazu Feder-Verformung, Hüpfen und Rolle.
+- **Würfel-Schleim**: durchsichtiger, wabbelnder, aber kantiger Gel-Würfel mit einem kleinen, harten, kantigen Kern-Würfel in der Mitte; dazu Feder-Verformung, Hüpfen und Rolle.
+- **UI**: eckiges Blockdesign mit dicken Rändern und harten Schatten (Herzen als Blöcke).
+- **Fix**: Portal wirft einen nicht mehr sofort zurück (E zählt nur als einzelner Tastendruck, Dungeon-Start liegt weit vom Rückportal).
 - Kampf: Hieb, Aufschlag, Rolle, Feuerball; Wurzlinge und Spuck-Pflanzen.
 Plan: `docs/PLAN.md`. Steuerung: WASD, J/Linksklick, K/Rechtsklick, Leertaste, Q, E; Touch und Gamepad ebenfalls.
 Test-URLs: `?start=dungeon` startet im Dungeon, `?h=N` erzwingt ein Gebiet.

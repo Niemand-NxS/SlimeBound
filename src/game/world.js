@@ -129,7 +129,7 @@ export function generateDungeon(rng) {
 
   // Start: Rückportal im ersten Raum
   const s = rooms[0];
-  w.spawn = { x: s.cx + 0.5, z: s.z + 3.5 };
+  w.spawn = { x: s.cx + 0.5, z: s.z + 4.6 }; // weit genug vom Rückportal entfernt
   w.portals.push({ x: s.cx + 0.5, z: s.z + 1.3, to: 'village', label: 'Zurück ins Dorf' });
 
   // Gegnergruppen in allen anderen Räumen

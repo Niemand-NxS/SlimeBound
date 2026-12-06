@@ -44,61 +44,52 @@ export function createRenderer(parent) {
     return m;
   };
 
-  // ---------- Voxel-Schleim ----------
-  // Der Körper besteht aus einzelnen glänzenden Gel-Würfeln. Jeder wabbelt für sich,
-  // die oberen Schichten hinken der Bewegung hinterher -> glibberig, aber klar blockig.
-  const NX = 5, NY = 4, NZ = 5;
-  const CELL = 0.27;
-  const vox = [];
-  for (let iy = 0; iy < NY; iy++) {
-    for (let ix = 0; ix < NX; ix++) {
-      for (let iz = 0; iz < NZ; iz++) {
-        const ax = Math.abs(ix - 2), az = Math.abs(iz - 2);
-        if (ax === 2 && az === 2) continue; // Ecken abrunden
-        if (iy === NY - 1 && (ax === 2 || az === 2)) continue; // gewölbte Oberseite
-        vox.push({ ix, iy, iz, ph: Math.random() * 6 });
-      }
-    }
-  }
+  // ---------- Würfel-Schleim ----------
+  // Außen: durchsichtiger Gel-Würfel, der wabbelt, aber kantig bleibt (flache Flächen, scharfe Kanten).
+  // Innen: ein kleiner, harter, kantiger Kern-Würfel, der nicht wabbelt.
+  const BW = 1.3, BH = 1.2;
+  const shellGeo = new THREE.BoxGeometry(BW, BH, BW, 4, 4, 4);
+  const basePos = shellGeo.attributes.position.array.slice();
   const slime = new THREE.Group();
   const pivot = new THREE.Group();
   slime.add(pivot);
   const shellMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06,
-    transparent: true, opacity: 0.82, depthWrite: false, emissive: 0x000000,
+    color: SLIME_BODY, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05,
+    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000,
   });
-  const shell = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.14), shellMat, vox.length);
+  const shell = new THREE.Mesh(shellGeo, shellMat);
   shell.castShadow = true;
   shell.frustumCulled = false;
-  const tc = new THREE.Color();
-  vox.forEach((v, i) => shell.setColorAt(i, tc.setHex(shade(SLIME_BODY, 0.9 + (((v.ix * 7 + v.iy * 13 + v.iz * 5) % 5) / 5) * 0.2))));
   pivot.add(shell);
   const core = new THREE.Mesh(
-    new RoundedBoxGeometry(0.6, 0.5, 0.6, 2, 0.12),
-    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.4, emissive: 0x6a2a10, emissiveIntensity: 0.7 }),
+    unitBox,
+    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true }),
   );
-  core.position.y = -0.08;
+  core.scale.set(0.46, 0.46, 0.46);
+  core.position.y = -0.05;
+  core.castShadow = true;
   pivot.add(core);
-  const faceZ = (NZ * CELL) / 2 + 0.02;
+  const faceZ = BW / 2 + 0.03;
   const eyes = [];
   for (const sx of [-1, 1]) {
     const eye = new THREE.Group();
-    eye.position.set(sx * 0.28, 0.1, faceZ);
+    eye.position.set(sx * 0.28, 0.12, faceZ);
     const white = new THREE.Mesh(unitBox, std(0xf4efe2));
-    white.scale.set(0.2, 0.26, 0.07);
+    white.scale.set(0.22, 0.26, 0.06);
     const pupil = new THREE.Mesh(unitBox, std(0x1b1b1b));
-    pupil.scale.set(0.1, 0.14, 0.05);
+    pupil.scale.set(0.11, 0.14, 0.05);
     pupil.position.z = 0.04;
     eye.add(white, pupil);
     pivot.add(eye);
     eyes.push(eye);
   }
   const mouth = new THREE.Mesh(unitBox, std(0x3a1a14));
-  mouth.scale.set(0.2, 0.06, 0.05);
-  mouth.position.set(0, -0.12, faceZ);
+  mouth.scale.set(0.22, 0.06, 0.05);
+  mouth.position.set(0, -0.14, faceZ);
   pivot.add(mouth);
-  const marker = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 40), new THREE.MeshBasicMaterial({ color: 0xf4e9d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 4), new THREE.MeshBasicMaterial({ color: 0xf4e9d0, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
   marker.rotation.x = -Math.PI / 2;
+  marker.rotation.z = Math.PI / 4;
   scene.add(marker, slime);
   const spring = { sy: 1, v: 0 };
   let hopPhase = 0, blinkT = 2, flash = 0, shake = 0;
@@ -451,7 +442,7 @@ export function createRenderer(parent) {
     if (p.dead) sy = 0.25;
     const sxz = 1 / Math.sqrt(sy);
     pivot.scale.set(sxz, sy, sxz);
-    pivot.position.y = 0.54 * sy + hopY;
+    pivot.position.y = 0.6 * sy + hopY;
     pivot.rotation.x = p.rollT > 0 ? (1 - p.rollT / CFG.rollTime) * Math.PI * 2 : 0;
     const yaw = Math.atan2(p.fx, p.fz);
     slime.position.set(p.x, 0, p.z);
@@ -460,21 +451,22 @@ export function createRenderer(parent) {
     marker.visible = !p.dead;
     slime.visible = p.invuln <= 0 || p.rollT > 0 || Math.floor(t * 20) % 2 === 0;
 
-    // Gel-Würfel: einzeln wabbeln, obere Schichten hinken der Bewegung nach
+    // Gel-Hülle wabbelt (Eckpunkte schwingen), obere Hälfte hinkt der Bewegung nach; Kern bleibt starr
     const lx = -p.vx * 0.012, lz = -p.vz * 0.012;
     const llx = Math.cos(yaw) * lx - Math.sin(yaw) * lz;
     const llz = Math.sin(yaw) * lx + Math.cos(yaw) * lz;
-    const wobAmp = 0.012 * (1 + Math.min(speed, 8) * 0.3);
-    const s = CELL * 1.04;
-    for (let i = 0; i < vox.length; i++) {
-      const v = vox[i];
-      const lean = v.iy / (NY - 1);
-      const wob = Math.sin(t * 7 + v.ph) * wobAmp;
-      v3.set((v.ix - 2) * CELL + llx * lean + wob, (v.iy + 0.5) * CELL - (NY * CELL) / 2 + wob * 0.6, (v.iz - 2) * CELL + llz * lean + wob);
-      m4.compose(v3, qI, v3s.set(s, s, s));
-      shell.setMatrixAt(i, m4);
+    const amp = 0.028 * (1 + Math.min(speed, 8) * 0.35);
+    const arr = shellGeo.attributes.position.array;
+    for (let i = 0; i < arr.length; i += 3) {
+      const bx = basePos[i], by = basePos[i + 1], bz = basePos[i + 2];
+      const lean = (by + BH / 2) / BH;
+      arr[i] = bx + Math.sin(t * 7 + by * 6 + bz * 4) * amp + llx * lean * 6;
+      arr[i + 1] = by + Math.sin(t * 8 + bx * 5 + bz * 3) * amp * 0.6;
+      arr[i + 2] = bz + Math.sin(t * 7.5 + bx * 4 + by * 5) * amp + llz * lean * 6;
     }
-    shell.instanceMatrix.needsUpdate = true;
+    shellGeo.attributes.position.needsUpdate = true;
+    core.rotation.y = t * 0.9;
+    core.rotation.x = Math.sin(t * 1.3) * 0.15;
     blinkT -= dt;
     const blink = blinkT < 0.12 ? 0.1 : 1;
     if (blinkT < 0) blinkT = 2 + Math.random() * 3;

@@ -139,7 +139,8 @@ export function step(s, inp, dt) {
   const w = s.world;
   s.time += dt;
   if (p.dead) {
-    if (inp.restart) respawn(s);
+    p.deadT = (p.deadT || 0) + dt;
+    if (inp.restart && p.deadT > 0.8) respawn(s); // kurze Sperre gegen versehentliches Überspringen
     return;
   }
 
@@ -202,7 +203,7 @@ export function step(s, inp, dt) {
     const d = Math.hypot(n.x - p.x, n.z - p.z);
     if (d < nd) { nd = d; s.near = { type: 'npc', npc: n }; }
   }
-  if (inp.use && s.near && p.rollT <= 0) {
+  if (inp.use && s.near && p.rollT <= 0 && s.time > 0.5) {
     if (s.near.type === 'portal') {
       s.travel = s.near.to;
       s.events.push({ type: 'travel', to: s.near.to });
