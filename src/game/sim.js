@@ -3,7 +3,7 @@
 // Client Prediction / Reconciliation und einen späteren autoritativen Server.
 import { mulberry32 } from './rng.js';
 import { themeForHour, VILLAGE } from './theme.js';
-import { generateVillage, generateDungeon, solidCell, isSolid, los, flowField, bestStep, flowAt } from './world.js';
+import { T, generateVillage, generateDungeon, solidCell, isSolid, los, flowField, bestStep, flowAt } from './world.js';
 import { ABIL, ENEMIES, enemyScale, MAX_INV } from './data.js';
 import { genItem } from './items.js';
 import { newChar, derive, addXp, rankOf, ultOf } from './char.js';
@@ -22,6 +22,7 @@ export const CFG = {
   potionHeal: 0.4, potionCd: 1.5,
 };
 
+const rad = (e) => e.r || CFG.enemyR;
 let uid = 1;
 const nid = () => uid++;
 
@@ -51,20 +52,25 @@ export function createState(hour, carry = {}, mode = 'village', salt = 0) {
   const player = newPlayer(world, stats);
   if (mode === 'dungeon' && carry.hp) player.hp = Math.max(1, Math.min(carry.hp, player.maxHp));
   const elvl = Math.max(1, char.level);
-  const sc = enemyScale(elvl);
-  const enemies = world.enemySpawns.map((sp) => {
-    const def = ENEMIES[sp.kind] || ENEMIES.wurzling;
-    const lvl = elvl + (sp.room > 3 ? 1 : 0);
+  const mk = (kind, sp, extra = 0) => {
+    const def = ENEMIES[kind];
+    const lvl = elvl + (sp.room > 3 ? 1 : 0) + extra;
     const k = enemyScale(lvl);
     const hp = Math.round(def.hp * k.hp);
-    return { id: nid(), kind: sp.kind, lvl, x: sp.x, z: sp.z, hp, maxHp: hp, dmg: def.dmg * k.dmg, xp: Math.round(def.xp * k.xp), gold: def.gold, speed: def.spd, kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room, burn: null };
-  });
-  void sc;
+    return { id: nid(), kind, lvl, x: sp.x, z: sp.z, hp, maxHp: hp, dmg: def.dmg * k.dmg, xp: Math.round(def.xp * k.xp), gold: def.gold, speed: def.spd, kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room, burn: null, r: def.r, boss: def.boss || 0, phase: 1, cdA: 2.5, sumT: 8, busy: 0, expose: 0 };
+  };
+  const enemies = world.enemySpawns.map((sp) => mk(sp.kind, sp));
+  if (world.miniSpawn) enemies.push(mk('waechter', world.miniSpawn));
+  if (world.bossSpawn) enemies.push(mk('wurzelkoenig', world.bossSpawn, 1));
   return {
     mode, hour, salt, rng, world, char, stats,
     theme: mode === 'village' ? VILLAGE : themeForHour(hour),
     time: 0, kills: carry.kills || 0, elvl,
-    player, enemies, shots: [], eshots: [], loot: [], drops: [], zones: [], events: [],
+    player, enemies, shots: [], eshots: [], loot: [], drops: [], zones: [], tele: [], events: [],
+    chests: (world.chests || []).map((c) => ({ ...c, open: false, locked: c.kind === 'locked' })),
+    braziers: (world.braziers || []).map((b) => ({ ...b, lit: false })),
+    traps: (world.traps || []).map((t) => ({ ...t, hit: false })),
+    puzzle: { total: (world.braziers || []).length, t: 0, active: false, solved: false },
     flow: null, flowCell: -1, near: null, travel: null,
     totalEnemies: enemies.length, cleared: false,
     talkIdx: {},
@@ -152,13 +158,15 @@ function applyStatus(s, e, status) {
 function damage(s, e, dmg, kx, kz, opt = {}) {
   let crit = false;
   if (opt.canCrit && s.rng() * 100 < s.stats.critChance) { crit = true; dmg *= 1.8; }
+  if (e.expose > 0) dmg *= 2;
   dmg = Math.max(1, Math.round(dmg));
   e.hp -= dmg;
   e.hitT = 0.12;
-  e.kx += kx;
-  e.kz += kz;
+  const kk = e.boss ? 0.08 : 1;
+  e.kx += kx * kk;
+  e.kz += kz * kk;
   wake(s, e);
-  s.events.push({ type: 'dmg', x: e.x, z: e.z, v: dmg, crit });
+  s.events.push({ type: 'dmg', x: e.x, z: e.z, v: dmg, crit: crit || e.expose > 0 });
   if (s.stats.ls > 0 && !opt.noLeech) healPlayer(s, dmg * s.stats.ls / 100);
   if (crit && s.stats.leg.has('sturmamulett') && !opt.chain) {
     let best = null; let bd = 5;
@@ -176,11 +184,126 @@ function aoe(s, x, z, r, dmg, kn, status, canCrit = true) {
     const dx = e.x - x;
     const dz = e.z - z;
     const d = Math.hypot(dx, dz) || 0.0001;
-    if (d < r + CFG.enemyR) {
+    if (d < r + rad(e)) {
       damage(s, e, dmg, (dx / d) * kn, (dz / d) * kn, { canCrit });
       applyStatus(s, e, status);
     }
   }
+}
+
+// Rissige Wand: starke Flächenangriffe in der Nähe sprengen den Geheimraum auf
+function tryBreak(s, x, z, r) {
+  const sec = s.world.secret;
+  if (!sec || sec.broken) return;
+  if (Math.hypot(sec.gx + 0.5 - x, sec.gz + 0.5 - z) < r + 1.2) {
+    sec.broken = true;
+    s.world.tiles[sec.gz * s.world.W + sec.gx] = T.FLOOR;
+    s.world.props = s.world.props.filter((p) => p.kind !== 'crack');
+    s.flowCell = -1;
+    s.events.push({ type: 'secret' });
+  }
+}
+
+const CHEST = {
+  normal: { n: 1, gold: 6, opt: {} },
+  locked: { n: 2, gold: 14, opt: { minR: 2 } },
+  secret: { n: 2, gold: 20, opt: { minR: 2 } },
+  mini: { n: 2, gold: 20, opt: { minR: 2 } },
+  boss: { n: 3, gold: 60, opt: { minR: 3 } },
+};
+function openChest(s, c) {
+  c.open = true;
+  const def = CHEST[c.kind] || CHEST.normal;
+  const lvl = s.elvl + (c.kind === 'boss' ? 2 : 0);
+  for (let i = 0; i < def.n; i++) {
+    const opt = { ...def.opt };
+    if (c.kind === 'boss' && i === 0 && s.rng() < 0.4) opt.minR = 4;
+    s.drops.push({ id: nid(), x: c.x + (s.rng() - 0.5) * 1.6, z: c.z + (s.rng() - 0.5) * 1.6, item: genItem(s.rng, lvl, opt), age: 0 });
+  }
+  const gems = 5;
+  const val = Math.max(1, Math.round(def.gold * (1 + 0.3 * lvl) / gems));
+  for (let i = 0; i < gems; i++) s.loot.push({ id: nid(), x: c.x + (s.rng() - 0.5) * 1.2, z: c.z + (s.rng() - 0.5) * 1.2, value: val, age: 0 });
+  if (c.kind === 'normal' && s.rng() < 0.3) s.char.potions = Math.min(99, s.char.potions + 1);
+  s.events.push({ type: 'chest', kind: c.kind, x: c.x, z: c.z });
+}
+
+function lightBrazier(s, b) {
+  b.lit = true;
+  const pz = s.puzzle;
+  if (!pz.active) { pz.active = true; pz.t = 22; }
+  s.events.push({ type: 'brazier', x: b.x, z: b.z });
+  if (s.braziers.every((x) => x.lit)) {
+    pz.solved = true;
+    pz.active = false;
+    for (const c of s.chests) if (c.kind === 'locked') c.locked = false;
+    s.events.push({ type: 'puzzle' });
+  }
+}
+
+export const trapState = (s, tr) => { const t = (s.time + tr.ph) % 3; return t < 1.8 ? 0 : t < 2.3 ? 1 : 2; };
+
+function addTele(s, o) { s.tele.push({ id: nid(), ...o, t0: o.t }); }
+
+// Boss-Verhalten: Telegraph-Angriffe, Phasen, Schwachpunkt nach großem Aufschlag
+function bossAct(s, e, dt, d) {
+  const p = s.player;
+  const hpf = e.hp / e.maxHp;
+  const phase = e.boss === 2 ? (hpf > 0.66 ? 1 : hpf > 0.33 ? 2 : 3) : 1;
+  if (phase !== e.phase) {
+    e.phase = phase;
+    e.speed *= 1.2;
+    s.events.push({ type: 'phase', phase, name: ENEMIES[e.kind].name });
+    summon(s, e, 2);
+  }
+  e.expose = Math.max(0, e.expose - dt);
+  e.busy = Math.max(0, e.busy - dt);
+  if (e.busy > 0) return true; // steht still beim Angriff
+  e.cdA -= dt;
+  e.sumT -= dt;
+  if (e.boss === 2 && phase >= 2 && e.sumT <= 0 && s.enemies.filter((x) => !x.boss).length < 6) {
+    e.sumT = 14;
+    summon(s, e, 2);
+    e.busy = 1;
+    return true;
+  }
+  if (e.cdA <= 0) {
+    e.cdA = phase === 1 ? 2.6 : phase === 2 ? 2.0 : 1.5;
+    const roll = s.rng();
+    const dx = p.x - e.x;
+    const dz = p.z - e.z;
+    const l = Math.hypot(dx, dz) || 1;
+    if (roll < 0.45 || (roll >= 0.8 && phase < 3)) {
+      // Aufschlag: Kreis am Zielort, danach liegt der Schwachpunkt frei
+      addTele(s, { kind: 'circle', x: p.x, z: p.z, r: 2.8, t: 1.1, dmg: e.dmg * 1.6, owner: e, expose: true });
+      if (phase >= 2) for (const sg of [-1, 1]) addTele(s, { kind: 'circle', x: p.x - (dz / l) * 3.6 * sg, z: p.z + (dx / l) * 3.6 * sg, r: 2.2, t: 1.3, dmg: e.dmg * 1.2 });
+      e.busy = 1.6;
+    } else if (roll < 0.8) {
+      addTele(s, { kind: 'line', x: e.x, z: e.z, dx: dx / l, dz: dz / l, len: 14, w: 1.8, t: 1.0, dmg: e.dmg * 1.1 });
+      e.busy = 1.4;
+    } else {
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 + e.cdA;
+        s.eshots.push({ id: nid(), x: e.x, z: e.z, vx: Math.cos(a) * 6, vz: Math.sin(a) * 6, life: 2.6, dmg: e.dmg * 0.7 });
+      }
+      s.events.push({ type: 'spit', x: e.x, z: e.z });
+      e.busy = 0.8;
+    }
+  }
+  return d < 3.2; // nah genug: nicht weiter annähern
+}
+
+function summon(s, e, n) {
+  for (let i = 0; i < n; i++) {
+    const a = s.rng() * Math.PI * 2;
+    const x = e.x + Math.cos(a) * 2.6;
+    const z = e.z + Math.sin(a) * 2.6;
+    if (isSolid(s.world, x, z)) continue;
+    const def = ENEMIES.wurzling;
+    const k = enemyScale(e.lvl);
+    const hp = Math.round(def.hp * k.hp);
+    s.enemies.push({ id: nid(), kind: 'wurzling', lvl: e.lvl, x, z, hp, maxHp: hp, dmg: def.dmg * k.dmg, xp: Math.round(def.xp * k.xp * 0.5), gold: 0, speed: def.spd, kx: 0, kz: 0, hitT: 0, shootT: 99, aggro: true, room: e.room, burn: null, r: def.r, boss: 0, phase: 1, cdA: 0, sumT: 0, busy: 0, expose: 0, add: true });
+  }
+  s.events.push({ type: 'summon', x: e.x, z: e.z });
 }
 
 function useAbility(s, id, ax, az) {
@@ -194,6 +317,7 @@ function useAbility(s, id, ax, az) {
     s.events.push({ type: 'fire', x: p.x, z: p.z, color: ab.color });
   } else if (ab.kind === 'burst') {
     aoe(s, p.x, p.z, ab.r, dmg, ab.kn, ab.status);
+    tryBreak(s, p.x, p.z, ab.r);
     s.events.push({ type: 'slam', x: p.x, z: p.z, r: ab.r, color: ab.color });
   } else if (ab.kind === 'trail') {
     p.trail = { t: ab.dur, acc: 0, id, dmg };
@@ -207,6 +331,7 @@ function useAbility(s, id, ax, az) {
 function explode(s, sh) {
   if (sh.splash > 0) {
     aoe(s, sh.x, sh.z, sh.splash, sh.dmg, 6, sh.status);
+    tryBreak(s, sh.x, sh.z, sh.splash);
     s.events.push({ type: 'explode', x: sh.x, z: sh.z, r: sh.splash, color: sh.color });
   }
 }
@@ -229,6 +354,11 @@ function killReward(s, e) {
   }
   if (s.rng() < 0.2 + (e.room > 3 ? 0.08 : 0)) {
     s.drops.push({ id: nid(), x: e.x, z: e.z, item: genItem(s.rng, e.lvl), age: 0 });
+  }
+  if (e.boss) {
+    if (e.boss === 2) c.stats.bosses++;
+    s.chests.push({ id: 'cb' + e.id, x: e.x, z: e.z, kind: e.boss === 2 ? 'boss' : 'mini', open: false, locked: false });
+    s.events.push({ type: 'bossdead', boss: e.boss, name: ENEMIES[e.kind].name, x: e.x, z: e.z });
   }
   s.events.push({ type: 'kill', x: e.x, z: e.z });
   s.events.push({ type: 'xp', x: e.x, z: e.z, v: e.xp });
@@ -321,8 +451,22 @@ export function step(s, inp, dt) {
     const d = Math.hypot(n.x - p.x, n.z - p.z);
     if (d < nd) { nd = d; s.near = { type: 'npc', npc: n }; }
   }
+  for (const c of s.chests) {
+    if (c.open) continue;
+    const d = Math.hypot(c.x - p.x, c.z - p.z);
+    if (d < nd) { nd = d; s.near = { type: 'chest', chest: c, label: c.locked ? 'Verschlossen – entzünde alle Feuerschalen' : 'Truhe öffnen' }; }
+  }
+  for (const b of s.braziers) {
+    if (b.lit) continue;
+    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    if (d < nd) { nd = d; s.near = { type: 'brazier', brazier: b, label: 'Feuerschale entzünden' }; }
+  }
   if (inp.use && s.near && p.rollT <= 0 && s.time > 0.5) {
-    if (s.near.type === 'portal') {
+    if (s.near.type === 'chest') {
+      if (s.near.chest.locked) s.events.push({ type: 'locked' });
+      else openChest(s, s.near.chest);
+    } else if (s.near.type === 'brazier') lightBrazier(s, s.near.brazier);
+    else if (s.near.type === 'portal') {
       s.travel = s.near.to;
       s.events.push({ type: 'travel', to: s.near.to });
     } else {
@@ -345,7 +489,7 @@ export function step(s, inp, dt) {
           const dx = e.x - p.x;
           const dz = e.z - p.z;
           const d = Math.hypot(dx, dz) || 0.0001;
-          if (d < wp.range + CFG.enemyR && (dx / d) * ax + (dz / d) * az >= wp.cos && los(w, p.x, p.z, e.x, e.z)) {
+          if (d < wp.range + rad(e) && (dx / d) * ax + (dz / d) * az >= wp.cos && los(w, p.x, p.z, e.x, e.z)) {
             damage(s, e, base, (dx / d) * wp.knock, (dz / d) * wp.knock, { canCrit: true });
             s.events.push({ type: 'hit', x: e.x, z: e.z });
           }
@@ -362,6 +506,7 @@ export function step(s, inp, dt) {
       cd.heavy = CFG.heavyCd * st.cdMult;
       const hv = wp.heavy;
       aoe(s, p.x, p.z, hv.r, st.meleeDmg * hv.m, hv.kn);
+      tryBreak(s, p.x, p.z, hv.r);
       if (st.leg.has('flammenherz')) aoe(s, p.x, p.z, hv.r + 1.5, st.magDmg * 1.2, 4, { burn: 3 });
       if (st.leg.has('donnerfaust')) {
         const near = s.enemies.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 9).slice(0, 4);
@@ -411,6 +556,42 @@ export function step(s, inp, dt) {
   }
   s.zones = zk;
 
+  // Rätsel: Feuerschalen müssen innerhalb von 22 s alle brennen
+  if (s.puzzle.active) {
+    s.puzzle.t -= dt;
+    if (s.puzzle.t <= 0) {
+      s.puzzle.active = false;
+      for (const b of s.braziers) b.lit = false;
+      s.events.push({ type: 'puzzlefail' });
+    }
+  }
+  // Stachelfallen: Warnung, dann Schaden (Rolle macht unverwundbar)
+  for (const tr of s.traps) {
+    const ts = trapState(s, tr);
+    if (ts === 2 && !tr.hit && Math.hypot(tr.x - p.x, tr.z - p.z) < 0.85) {
+      tr.hit = true;
+      hurtPlayer(s, 4 * (1 + 0.15 * (s.elvl - 1)), tr.x, tr.z);
+    }
+    if (ts === 0) tr.hit = false;
+  }
+  // Telegraph-Angriffe der Bosse
+  const tk = [];
+  for (const t of s.tele) {
+    t.t -= dt;
+    if (t.t > 0) { tk.push(t); continue; }
+    let hit = false;
+    if (t.kind === 'circle') hit = Math.hypot(p.x - t.x, p.z - t.z) < t.r + 0.3;
+    else {
+      const px = p.x - t.x, pz = p.z - t.z;
+      const proj = Math.max(0, Math.min(t.len, px * t.dx + pz * t.dz));
+      hit = Math.hypot(px - t.dx * proj, pz - t.dz * proj) < t.w / 2 + 0.3;
+    }
+    if (hit) hurtPlayer(s, t.dmg, t.x, t.z);
+    if (t.expose && t.owner && t.owner.hp > 0) { t.owner.expose = 3; s.events.push({ type: 'expose', x: t.owner.x, z: t.owner.z }); }
+    s.events.push({ type: 'slam', x: t.x, z: t.z, r: t.kind === 'circle' ? t.r : 1.5, color: 0x6a9a30, enemy: true });
+  }
+  s.tele = tk;
+
   // Wegfindung: Entfernungsfeld vom Spieler aus (nur neu, wenn er das Feld wechselt)
   if (s.enemies.length) {
     const cell = Math.floor(p.z) * w.W + Math.floor(p.x);
@@ -450,6 +631,7 @@ export function step(s, inp, dt) {
       const dd = Math.hypot(ddx, ddz) || 0.0001;
       mvx = ddx / dd;
       mvz = ddz / dd;
+      if (e.boss && bossAct(s, e, dt, d)) { mvx = 0; mvz = 0; }
       if (ENEMIES[e.kind].ai === 'ranged' && seen) {
         if (d < 5) { mvx = -dx / d; mvz = -dz / d; } else if (d < 8) { mvx = (-dz / d) * 0.6; mvz = (dx / d) * 0.6; }
         e.shootT -= dt;
@@ -467,8 +649,8 @@ export function step(s, inp, dt) {
     e.kx *= decay;
     e.kz *= decay;
     e.hitT = Math.max(0, e.hitT - dt);
-    resolve(s, e, CFG.enemyR);
-    if (d < CFG.playerR + CFG.enemyR) hurtPlayer(s, e.dmg, e.x, e.z);
+    resolve(s, e, rad(e));
+    if (d < CFG.playerR + rad(e)) hurtPlayer(s, e.dmg, e.x, e.z);
   }
   for (let i = 0; i < s.enemies.length; i++) {
     for (let j = i + 1; j < s.enemies.length; j++) {
@@ -478,13 +660,13 @@ export function step(s, inp, dt) {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d = Math.hypot(dx, dz) || 0.0001;
-      const min = CFG.enemyR * 2;
+      const min = rad(a) + rad(b);
       if (d < min) {
         const push = (min - d) / 2;
         a.x -= (dx / d) * push; a.z -= (dz / d) * push;
         b.x += (dx / d) * push; b.z += (dz / d) * push;
-        resolve(s, a, CFG.enemyR);
-        resolve(s, b, CFG.enemyR);
+        resolve(s, a, rad(a));
+        resolve(s, b, rad(b));
       }
     }
   }
@@ -496,7 +678,7 @@ export function step(s, inp, dt) {
     sh.z += sh.vz * dt;
     sh.life -= dt;
     let hit = null;
-    for (const e of s.enemies) if (Math.hypot(sh.x - e.x, sh.z - e.z) < CFG.enemyR + 0.3) { hit = e; break; }
+    for (const e of s.enemies) if (Math.hypot(sh.x - e.x, sh.z - e.z) < rad(e) + 0.3) { hit = e; break; }
     const boom = sh.life <= 0 || isSolid(w, sh.x, sh.z) || hit;
     if (!boom) { keep.push(sh); continue; }
     if (sh.splash > 0) explode(s, sh);

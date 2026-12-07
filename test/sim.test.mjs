@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { createState, step, CFG, refreshStats } from '../src/game/sim.js';
+import { createState, step, CFG, refreshStats, trapState } from '../src/game/sim.js';
 import { newChar, addXp, xpNeed, growthFactor, derive, sanitize, equipItem, spendPoint, MAX_LEVEL } from '../src/game/char.js';
 import { genItem } from '../src/game/items.js';
 import { mulberry32 } from '../src/game/rng.js';
 import { ABIL, RARITY } from '../src/game/data.js';
 import { themeForHour, THEMES } from '../src/game/theme.js';
-import { openWorld, flowField, flowAt, solidCell, T } from '../src/game/world.js';
+import { openWorld, flowField, flowAt, solidCell, T, generateDungeon } from '../src/game/world.js';
 
 const DT = 1 / 60;
 const idle = { mx: 0, mz: 0, ax: 0, az: 0, atk: false, heavy: false, roll: false, a1: false, a2: false, a3: false, ult: false, potion: false, use: false, menu: false, restart: false };
@@ -345,6 +345,162 @@ test('Legendäre Effekte: Echostab verkürzt Abklingzeit, Schutzgeist gibt Schil
   step(g, { ...idle, mx: 1, roll: true }, DT);
   assert.ok(g.player.shield > 0);
   void RARITY;
+});
+
+// ---------- Phase 3: Dungeon-Inhalt ----------
+const bossE = (kind = 'wurzelkoenig', x = 25, z = 20) => {
+  const hp = kind === 'wurzelkoenig' ? 300 : 100;
+  return { ...enemy(900, x, z, hp), kind, r: kind === 'wurzelkoenig' ? 1.5 : 0.95, boss: kind === 'wurzelkoenig' ? 2 : 1, dmg: 10, speed: 0, aggro: true, phase: 1, cdA: 0.1, sumT: 99, busy: 0, expose: 0, maxHp: hp };
+};
+
+test('Jeder Dungeon hat Mini-Boss, Endboss, Rätselraum, Truhen, Fallen und Geheimraum', () => {
+  for (let i = 0; i < 40; i++) {
+    const w = generateDungeon(mulberry32(i * 131 + 7));
+    assert.ok(w.bossSpawn && w.miniSpawn && w.bossSpawn.room !== w.miniSpawn.room, 'Boss ' + i);
+    assert.equal(w.braziers.length, 3);
+    assert.ok(w.chests.some((c) => c.kind === 'locked'));
+    assert.ok(w.traps.length > 0);
+    assert.ok(w.secret && w.chests.some((c) => c.kind === 'secret'));
+    for (const c of w.chests) assert.equal(solidCell(w, Math.floor(c.x), Math.floor(c.z)), false, 'Truhe in Wand');
+    for (const b of w.braziers) assert.equal(solidCell(w, Math.floor(b.x), Math.floor(b.z)), false);
+  }
+});
+
+test('Geheimraum ist erst nach dem Aufbrechen der rissigen Wand erreichbar', () => {
+  const s = createState(9, {}, 'dungeon', 3);
+  const w = s.world;
+  const sc = w.chests.find((c) => c.kind === 'secret');
+  const reach = (x, z) => flowAt(w, flowField(w, w.spawn.x, w.spawn.z, null), x, z) >= 0;
+  assert.equal(reach(sc.x, sc.z), false);
+  const r = w.rooms[w.secret.room];
+  s.enemies = []; s.totalEnemies = 0;
+  s.player.x = w.secret.gx + 0.5; s.player.z = w.secret.gz < r.z ? w.secret.gz + 1.2 : w.secret.gz - 0.8;
+  s.stats.critChance = 0;
+  s.player.cd.heavy = 0;
+  for (let i = 0; i < 3; i++) step(s, { ...idle, heavy: true }, DT);
+  assert.equal(w.secret.broken, true);
+  assert.ok(s.events.some((e) => e.type === 'secret'));
+  assert.equal(reach(sc.x, sc.z), true);
+});
+
+test('Truhen: normale öffnen sich per E mit Beute, die verschlossene erst nach dem Rätsel', () => {
+  const s = arena();
+  s.chests = [{ id: 'c1', x: 21, z: 20, kind: 'normal', open: false, locked: false }, { id: 'c2', x: 20, z: 22, kind: 'locked', open: false, locked: true }];
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  step(s, { ...idle, use: true }, DT);
+  assert.equal(s.chests[0].open, true);
+  assert.ok(s.drops.length >= 1 && s.loot.length > 0);
+  s.player.x = 20; s.player.z = 21.6;
+  step(s, idle, DT);
+  step(s, { ...idle, use: true }, DT);
+  assert.equal(s.chests[1].open, false, 'verschlossen');
+  assert.ok(s.events.some((e) => e.type === 'locked'));
+});
+
+test('Rätsel: drei Feuerschalen in 22 s entsperren, sonst erlöschen sie', () => {
+  const s = arena();
+  s.chests = [{ id: 'c2', x: 30, z: 30, kind: 'locked', open: false, locked: true }];
+  s.braziers = [{ id: 'b0', x: 20, z: 21, lit: false }, { id: 'b1', x: 22, z: 20, lit: false }, { id: 'b2', x: 18, z: 20, lit: false }];
+  s.puzzle = { total: 3, t: 0, active: false, solved: false };
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  step(s, { ...idle, use: true }, DT);
+  assert.equal(s.puzzle.active, true);
+  for (let i = 0; i < 60 * 23; i++) step(s, idle, DT);
+  assert.ok(s.braziers.every((b) => !b.lit), 'erloschen');
+  assert.ok(s.events.some((e) => e.type === 'puzzlefail'));
+  for (const b of s.braziers) { s.player.x = b.x; s.player.z = b.z + 0.5; step(s, idle, DT); step(s, { ...idle, use: true }, DT); }
+  assert.equal(s.puzzle.solved, true);
+  assert.equal(s.chests[0].locked, false);
+});
+
+test('Stachelfallen schaden nur im aktiven Zustand; Rolle weicht aus', () => {
+  const s = arena();
+  s.traps = [{ id: 't', x: 20.5, z: 20.5, ph: 0, hit: false }];
+  s.player.x = 20.5; s.player.z = 20.5;
+  s.time = 0.1;
+  const hp0 = s.player.hp;
+  for (let i = 0; i < 60; i++) step(s, idle, DT);
+  assert.equal(trapState(s, s.traps[0]), 0);
+  assert.equal(s.player.hp, hp0, 'eingefahren: kein Schaden');
+  for (let i = 0; i < 120; i++) step(s, idle, DT);
+  assert.ok(s.player.hp < hp0, 'aktiv: Schaden');
+  const r = arena();
+  r.traps = [{ id: 't', x: 20.5, z: 20.5, ph: 0, hit: false }];
+  r.time = 1.75;
+  r.player.x = 20.5; r.player.z = 20.5;
+  const h1 = r.player.hp;
+  step(r, { ...idle, roll: true, mx: 0, mz: 0 }, DT);
+  for (let i = 0; i < 12; i++) step(r, idle, DT);
+  assert.equal(r.player.hp, h1, 'Rolle verhindert Schaden');
+});
+
+test('Boss: Telegraph trifft nur, wer stehen bleibt; Schwachpunkt verdoppelt Schaden', () => {
+  const s = arena();
+  s.rng = () => 0.1; // wählt Aufschlag
+  const b = bossE();
+  s.enemies.push(b);
+  s.player.x = 20; s.player.z = 20;
+  for (let i = 0; i < 30 && !s.tele.length; i++) step(s, idle, DT);
+  assert.ok(s.tele.length >= 1 && s.tele[0].kind === 'circle');
+  const hp0 = s.player.hp;
+  s.player.x = 20 + 10; // weit weg vom Telegraph (Boss steht still beim Angriff)
+  s.player.z = 20 + 8;
+  for (let i = 0; i < 90; i++) step(s, idle, DT);
+  assert.equal(s.player.hp, hp0, 'ausgewichen');
+  assert.ok(b.expose > 0, 'Schwachpunkt frei');
+  const before = b.hp;
+  s.player.x = 22; s.player.z = 20; // direkt neben dem Boss
+  s.player.cd.atk = 0; s.player.invuln = 99;
+  step(s, { ...idle, ax: 1, atk: true }, DT);
+  assert.equal(before - b.hp, Math.round(s.stats.meleeDmg) * 2);
+  const t = arena();
+  t.rng = () => 0.1;
+  const b2 = bossE(); b2.x = 40; b2.z = 20; t.enemies.push(b2);
+  t.player.x = 38; t.player.z = 20;
+  for (let i = 0; i < 30 && !t.tele.length; i++) step(t, idle, DT);
+  const hpA = t.player.hp;
+  for (let i = 0; i < 80 && t.player.hp === hpA; i++) step(t, idle, DT);
+  assert.ok(t.player.hp < hpA, 'stehen bleiben tut weh');
+});
+
+test('Boss: Phasen, Verstärkung, Tod mit Schatztruhe und Statistik', () => {
+  const s = arena();
+  s.rng = () => 0.5;
+  const b = bossE();
+  b.cdA = 99;
+  s.enemies.push(b);
+  s.player.x = 20; s.player.z = 20; s.player.invuln = 1e9;
+  b.hp = b.maxHp * 0.6;
+  step(s, idle, DT);
+  assert.equal(b.phase, 2);
+  assert.ok(s.enemies.filter((e) => e.add).length > 0, 'Verstärkung');
+  assert.ok(s.events.some((e) => e.type === 'phase'));
+  b.hp = b.maxHp * 0.3;
+  step(s, idle, DT);
+  assert.equal(b.phase, 3);
+  b.hp = 0;
+  step(s, idle, DT);
+  assert.ok(s.chests.some((c) => c.kind === 'boss'));
+  assert.equal(s.char.stats.bosses, 1);
+  assert.ok(s.events.some((e) => e.type === 'bossdead'));
+  const c = s.chests.find((x) => x.kind === 'boss');
+  s.player.x = c.x; s.player.z = c.z + 0.8;
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  step(s, { ...idle, use: true }, DT);
+  assert.ok(c.open && s.drops.length >= 3);
+});
+
+test('Dungeon wird erst nach dem Endboss als gesäubert gewertet', () => {
+  const s = createState(9, {}, 'dungeon', 3);
+  const boss = s.enemies.find((e) => e.boss === 2);
+  assert.ok(boss);
+  s.enemies = s.enemies.filter((e) => e.boss === 2);
+  s.player.invuln = 1e9;
+  step(s, idle, DT);
+  assert.equal(s.cleared, false);
+  boss.hp = 0;
+  step(s, idle, DT);
+  assert.equal(s.cleared, true);
 });
 
 console.log(`\n${ok} Tests bestanden`);

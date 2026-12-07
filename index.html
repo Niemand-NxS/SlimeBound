@@ -38,6 +38,8 @@
       .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); box-shadow: inset 0 4px 0 rgba(255,255,255,.28), inset 0 -4px 0 rgba(0,0,0,.28); transition: width .15s; }
       .bar.xp { height: 12px; } .bar.xp i { background: #f2b21a; }
       .bar b { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 16px; text-shadow: 1px 1px 0 #000; }
+      #bossbar { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: min(420px, 50vw); padding: 6px 12px; text-align: center; display: none; pointer-events: none; font-size: 14px; }
+      #bossbar .bar { width: 100%; height: 18px; margin: 4px 0 0; } #bossbar .bar i { background: #6aa828; transition: width .2s; } #bossbar.exposed .bar i { background: #ffc820; }
       #lv { font-size: 15px; letter-spacing: .04em; margin-bottom: 4px; }
       #dmg { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
       .dn { position: absolute; left: 0; top: 0; font-size: 20px; font-weight: 900; color: #fff; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; animation: dn .9s ease-out forwards; white-space: nowrap; }
@@ -102,6 +104,7 @@
     </div>
     <div id="dmg"></div>
     <div id="ui"></div>
+    <div id="bossbar" class="box"><b></b><div class="bar"><i></i></div></div>
     <div id="toast" class="box"></div>
     <div id="hint" class="box"></div>
     <div id="death"><div class="box">Zerplatscht<small>Enter / Tippen: Aufwachen im Dorf</small></div></div>

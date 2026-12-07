@@ -5,7 +5,7 @@ export const T = { VOID: 0, FLOOR: 1, SOLID: 2 };
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function makeWorld(kind, W, H) {
-  return { kind, W, H, tiles: new Uint8Array(W * H), props: [], portals: [], npcs: [], rooms: [], enemySpawns: [], spawn: { x: W / 2, z: H / 2 } };
+  return { kind, W, H, tiles: new Uint8Array(W * H), props: [], portals: [], npcs: [], rooms: [], enemySpawns: [], chests: [], braziers: [], traps: [], secret: null, miniSpawn: null, bossSpawn: null, spawn: { x: W / 2, z: H / 2 } };
 }
 
 export function solidCell(w, cx, cz) {
@@ -147,6 +147,71 @@ export function generateDungeon(rng) {
       w.enemySpawns.push({ kind: rng() < 0.3 ? 'spuckpflanze' : 'wurzling', x, z, room: idx });
     }
   });
+
+  // ---- Dungeon-Inhalt: Mini-Boss, Endboss, Rätselraum, Truhen, Fallen, Geheimraum ----
+  const n = rooms.length;
+  const room = (i) => rooms[i];
+  if (n >= 4) {
+    const br = room(last);
+    w.bossSpawn = { x: br.cx + 0.5, z: br.cz + 0.5, room: last };
+    let mini = Math.max(2, Math.floor(last * 0.6));
+    if (mini >= last) mini = last - 1;
+    const mr = room(mini);
+    w.miniSpawn = { x: mr.cx + 0.5, z: mr.cz + 0.5, room: mini };
+    let puz = 1;
+    if (puz === mini) puz = 2;
+    const pr = room(puz);
+    // drei Feuerschalen in den Ecken, verschlossene Truhe an der vierten Seite
+    w.braziers = [
+      { id: 'b0', x: pr.x + 1.5, z: pr.z + 1.5, room: puz },
+      { id: 'b1', x: pr.x + pr.w - 1.5, z: pr.z + 1.5, room: puz },
+      { id: 'b2', x: pr.x + 1.5, z: pr.z + pr.h - 1.5, room: puz },
+    ];
+    w.chests.push({ id: 'c_puz', x: pr.x + pr.w - 1.5, z: pr.z + pr.h - 1.5, room: puz, kind: 'locked' });
+    // normale Truhen
+    for (let i = 1; i < last; i++) {
+      if (i === puz || i === mini || rng() > 0.5) continue;
+      const r = room(i);
+      w.chests.push({ id: 'c' + i, x: r.x + r.w - 1.5, z: r.z + 1.5, room: i, kind: 'normal' });
+    }
+    // Stachelfallen in Räumen ab Index 2 (abseits der Mittelachsen, sonst blockieren sie Gänge nicht – sie schaden nur)
+    for (let i = 2; i < last; i++) {
+      if (rng() > 0.7) continue;
+      const r = room(i);
+      for (let k = 0; k < 3 + Math.floor(rng() * 3); k++) {
+        const tx = Math.floor(r.x + 1 + rng() * (r.w - 2)) + 0.5;
+        const tz = Math.floor(r.z + 1 + rng() * (r.h - 2)) + 0.5;
+        if (isSolid(w, tx, tz) || w.props.some((p) => Math.hypot(p.x + 0.5 - tx, p.z + 0.5 - tz) < 1.2)) continue;
+        w.traps.push({ id: 't' + i + '_' + k, x: tx, z: tz, ph: rng() * 3 });
+      }
+    }
+    // Geheimraum hinter rissiger Wand (nördlich oder südlich eines Raums)
+    const dirs = [-1, 1];
+    outer:
+    for (let i = 2; i < n; i++) {
+      if (i === puz) continue;
+      const r = room(i);
+      for (const d of dirs) {
+        const gz = d < 0 ? r.z - 1 : r.z + r.h;
+        const gx = r.x + 2;
+        const z0 = d < 0 ? gz - 3 : gz + 1;
+        const za = d < 0 ? z0 - 1 : gz;
+        const zb = d < 0 ? gz : z0 + 3;
+        let free = true;
+        for (let zz = za; zz <= zb && free; zz++) {
+          for (let xx = gx - 2; xx <= gx + 2; xx++) {
+            if (xx < 1 || zz < 1 || xx >= W - 1 || zz >= H - 1 || w.tiles[zz * W + xx] !== T.VOID) { free = false; break; }
+          }
+        }
+        if (!free) continue;
+        carve(w, gx - 1, z0, gx + 1, z0 + 2);
+        w.secret = { gx, gz, broken: false, room: i };
+        w.props.push({ kind: 'crack', x: gx, z: gz });
+        w.chests.push({ id: 'c_sec', x: gx + 0.5, z: z0 + 1.5, room: i, kind: 'secret' });
+        break outer;
+      }
+    }
+  }
   return w;
 }
 

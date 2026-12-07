@@ -61,5 +61,8 @@ export const ABIL = {
 export const ENEMIES = {
   wurzling: { name: 'Wurzling', ai: 'melee', hp: 14, spd: 2.8, dmg: 3, r: 0.55, xp: 6, gold: 1 },
   spuckpflanze: { name: 'Spuckpflanze', ai: 'ranged', hp: 9, spd: 2.0, dmg: 3, r: 0.55, xp: 8, gold: 1 },
+  // Mini-Boss und Endboss (ai 'boss'): große Hitbox, Telegraph-Angriffe, Phasen, Schwachpunkt
+  waechter: { name: 'Wurzelwächter', ai: 'boss', boss: 1, hp: 90, spd: 2.2, dmg: 6, r: 0.95, xp: 60, gold: 6 },
+  wurzelkoenig: { name: 'Der Alte Wurzelkönig', ai: 'boss', boss: 2, hp: 260, spd: 1.8, dmg: 9, r: 1.5, xp: 220, gold: 25 },
 };
 export const enemyScale = (lvl) => ({ hp: 1 + 0.18 * (lvl - 1), dmg: 1 + 0.12 * (lvl - 1), xp: 1 + 0.25 * (lvl - 1) });

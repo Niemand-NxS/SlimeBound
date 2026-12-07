@@ -2,7 +2,7 @@
 // Liest nur den Simulationszustand, verändert ihn nie.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CFG } from './sim.js';
+import { CFG, trapState } from './sim.js';
 import { T, hash } from './world.js';
 import { RARITY } from './data.js';
 
@@ -144,13 +144,21 @@ export function createRenderer(parent) {
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, -0.22, 0.65, 0.48);
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, 0.22, 0.65, 0.48);
     }
+    if (e.boss) {
+      const sc = e.r / 0.55;
+      inner.scale.setScalar(sc);
+      part(inner, 0.14, 0.5, 0.14, 0xd8c070, -0.3, 1.45, 0);
+      part(inner, 0.14, 0.7, 0.14, 0xd8c070, 0, 1.55, 0);
+      part(inner, 0.14, 0.5, 0.14, 0xd8c070, 0.3, 1.45, 0);
+      if (e.boss === 2) part(inner, 0.9, 0.12, 0.9, 0xe8b830, 0, 1.3, 0);
+    }
     const flashM = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
     flashM.scale.set(1.05, e.kind === 'spuckpflanze' ? 1.9 : 1.2, 1.05);
     flashM.position.y = e.kind === 'spuckpflanze' ? 0.95 : 0.6;
     flashM.visible = false;
     inner.add(flashM);
     const bar = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xd9604c }));
-    bar.position.y = e.kind === 'spuckpflanze' ? 2.15 : 1.6;
+    bar.position.y = e.kind === 'spuckpflanze' ? 2.15 : e.boss ? 1.6 * (e.r / 0.55) + 0.4 : 1.6;
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
@@ -200,7 +208,7 @@ export function createRenderer(parent) {
 
   // ---------- Welt ----------
   let envGroup = null, envMesh = null, theme = null, world = null;
-  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map(), drops = new Map(), zones = new Map();
+  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map(), drops = new Map(), zones = new Map(), chests = new Map(), braziers = new Map(), traps = new Map(), teles = new Map();
   const npcMeshes = [], portalMeshes = [];
   const rings = [];
   const camTarget = new THREE.Vector3();
@@ -243,6 +251,9 @@ export function createRenderer(parent) {
         add(L, p.x + 0.5, 1.5 * s, p.z + 0.5, 0.8 * s, 3 * s, 0.8 * s, t.trunk);
         add(L, p.x + 0.5, 3.4 * s, p.z + 0.5, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf);
         add(L, p.x + 0.5, 4.4 * s, p.z + 0.5, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15));
+      } else if (p.kind === 'crack') {
+        add(L, p.x + 0.5, 0.5, p.z + 0.5, 1.03, 1.0, 1.03, 0xd8c8a0);
+        add(L, p.x + 0.5, 0.5, p.z + 0.5, 0.2, 1.04, 1.04, 0x2a2018);
       } else if (p.kind === 'fountain') {
         add(L, p.x, 0.25, p.z, 2.6, 0.5, 2.6, 0x9a9a90);
         add(L, p.x, 0.4, p.z, 2.0, 0.2, 2.0, 0x6a9ab0);
@@ -341,7 +352,7 @@ export function createRenderer(parent) {
     scene.background = new THREE.Color(vivid(theme.sky, 1.3));
     hemi.color.setHex(vivid(theme.light, 1.2));
     sun.color.setHex(vivid(theme.light, 1.2));
-    for (const m of [enemies, shots, eshots, loot, drops, zones]) {
+    for (const m of [enemies, shots, eshots, loot, drops, zones, chests, braziers, traps, teles]) {
       for (const o of m.values()) scene.remove(o);
       m.clear();
     }
@@ -373,6 +384,59 @@ export function createRenderer(parent) {
   const gemMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.4, roughness: 0.35 });
   const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
 
+  const CHEST_COL = { normal: 0x9a5a28, locked: 0x5a5a68, secret: 0x8a38c8, mini: 0x2a78f0, boss: 0xffb020 };
+  function makeChest(c) {
+    const g = new THREE.Group();
+    const col = CHEST_COL[c.kind] || CHEST_COL.normal;
+    part(g, 0.95, 0.5, 0.65, col, 0, 0.25, 0);
+    const lid = new THREE.Group();
+    lid.position.set(0, 0.5, -0.32);
+    part(lid, 0.99, 0.28, 0.69, shade(col, 1.15), 0, 0.14, 0.32);
+    part(lid, 0.18, 0.2, 0.08, 0xf0d060, 0, 0.1, 0.68);
+    g.add(lid);
+    part(g, 0.14, 0.62, 0.7, 0x3a2a1a, -0.3, 0.28, 0);
+    part(g, 0.14, 0.62, 0.7, 0x3a2a1a, 0.3, 0.28, 0);
+    g.userData = { lid };
+    return g;
+  }
+  function makeBrazier() {
+    const g = new THREE.Group();
+    part(g, 0.7, 0.9, 0.7, 0x6a6a64, 0, 0.45, 0);
+    part(g, 0.95, 0.2, 0.95, 0x4a4a46, 0, 0.98, 0);
+    const flame = new THREE.Group();
+    part(flame, 0.5, 0.5, 0.5, 0xff8a1a, 0, 0, 0, false);
+    part(flame, 0.28, 0.5, 0.28, 0xffd040, 0, 0.2, 0, false);
+    flame.position.y = 1.35;
+    flame.visible = false;
+    g.add(flame);
+    g.userData = { flame };
+    return g;
+  }
+  function makeTrap() {
+    const g = new THREE.Group();
+    const plate = part(g, 0.9, 0.05, 0.9, 0x3a3a3c, 0, 0.03, 0, false);
+    const sp = [];
+    for (const [x, z] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25], [0, 0]]) sp.push(part(g, 0.12, 0.6, 0.12, 0xc8c8d0, x, -0.3, z, false));
+    g.userData = { plate, sp };
+    return g;
+  }
+  function makeTele(t) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
+    let fill;
+    if (t.kind === 'circle') {
+      fill = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.05, 6), mat);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+      rim.rotation.x = -Math.PI / 2; rim.position.y = 0.06;
+      g.add(rim);
+    } else {
+      fill = new THREE.Mesh(unitBox, mat);
+    }
+    g.add(fill);
+    g.userData = { fill };
+    return g;
+  }
+
   function resize() {
     const w = parent.clientWidth || window.innerWidth;
     const h = parent.clientHeight || window.innerHeight;
@@ -388,6 +452,7 @@ export function createRenderer(parent) {
     }
   }
 
+  let needRebuild = false;
   function handleEvent(ev, p) {
     switch (ev.type) {
       case 'roll': spring.sy = 0.55; spring.v = 0; burst(p.x, p.z, 8, [0xe9c9a0, 0xb89a74], 2.5, 1.5, 0.12, 0.5, 0.1); break;
@@ -412,6 +477,14 @@ export function createRenderer(parent) {
       case 'fire': spring.v -= 4; break;
       case 'heal': burst(p.x, p.z, 16, [ev.color || 0x70e090, 0xf4efe2], 2.5, 3, 0.12, 0.7, -0.2); break;
       case 'bolt': for (let i = 0; i < 8; i++) spark(ev.x + (ev.x2 - ev.x) * i / 7, 0.8 + (i % 2) * 0.3, ev.z + (ev.z2 - ev.z) * i / 7, 0, 0.5, 0, 0xfff0a0, 0.14, 0.3, 0); break;
+      case 'chest': burst(ev.x, ev.z, 24, [0xffd040, 0xffe890, 0xffa020], 3.5, 5, 0.12, 0.8, 0.5); break;
+      case 'brazier': burst(ev.x, ev.z, 14, [0xff9a20, 0xffd040], 2.5, 4, 0.12, 0.6, 1.2); break;
+      case 'puzzle': shake = Math.max(shake, 0.2); burst(p.x, p.z, 30, [0xffd040, 0xffffff], 5, 5, 0.12, 1.0, 0.5); break;
+      case 'phase': shake = Math.max(shake, 0.5); break;
+      case 'expose': burst(ev.x, ev.z, 26, [0xffd040, 0xffffff], 4, 5, 0.14, 0.8, 1.2); break;
+      case 'summon': burst(ev.x, ev.z, 20, [0x5a8a30, 0x3a2a1a], 4, 3, 0.16, 0.7, 0.3); break;
+      case 'secret': shake = Math.max(shake, 0.4); needRebuild = true; break;
+      case 'bossdead': shake = Math.max(shake, 0.7); burst(ev.x, ev.z, 80, [0xffd040, 0x5a8a30, 0xffffff, 0x3a2a1a], 7, 8, 0.2, 1.4, 0.8); break;
       case 'levelup': burst(p.x, p.z, 50, [0xffd040, 0xffffff, 0xff9020], 6, 7, 0.14, 1.2, -0.3); break;
       case 'explode':
         shake = Math.max(shake, 0.12);
@@ -435,6 +508,7 @@ export function createRenderer(parent) {
 
     for (const ev of state.events) handleEvent(ev, p);
     state.events.length = 0;
+    if (needRebuild) { needRebuild = false; setTheme(state); }
 
     // Schleim: Feder (Squash & Stretch), Hüpfen beim Laufen
     const moving = speed > 0.6 && p.rollT <= 0;
@@ -510,7 +584,8 @@ export function createRenderer(parent) {
       m.rotation.y = Math.atan2(p.x - e.x, p.z - e.z);
       m.userData.inner.position.y = e.aggro ? Math.abs(Math.sin(t * 6 + e.id)) * 0.1 : 0;
       m.userData.inner.rotation.z = e.aggro ? Math.sin(t * 5 + e.id) * 0.06 : 0;
-      m.userData.flashM.visible = e.hitT > 0;
+      m.userData.flashM.visible = e.hitT > 0 || e.expose > 0;
+      m.userData.flashM.material.color.setHex(e.expose > 0 ? 0xffc820 : 0xffffff);
       const bar = m.userData.bar;
       bar.visible = e.hp < e.maxHp;
       bar.scale.x = 0.9 * Math.max(0, e.hp / e.maxHp);
@@ -536,6 +611,39 @@ export function createRenderer(parent) {
         if (d.item.r >= 2 && Math.random() < 0.25) spark(d.x, 0.2, d.z, 0, 2, 0, RARITY[d.item.r].color, 0.1, 0.7, -0.5);
       },
     );
+    sync(chests, state.chests, makeChest, (m, c) => {
+      m.position.set(c.x, 0, c.z);
+      m.userData.lid.rotation.x = c.open ? -1.25 : 0;
+      if (!c.open && c.locked === false && c.kind === 'locked' && Math.random() < 0.15) spark(c.x, 0.7, c.z, 0, 1.5, 0, 0xffe060, 0.1, 0.6, -0.5);
+    });
+    sync(braziers, state.braziers, makeBrazier, (m, b) => {
+      m.position.set(b.x, 0, b.z);
+      m.userData.flame.visible = b.lit;
+      if (b.lit) {
+        m.userData.flame.scale.setScalar(0.9 + Math.sin(t * 12 + b.x) * 0.15);
+        if (Math.random() < 0.4) spark(b.x, 1.5, b.z, (Math.random() - 0.5) * 0.6, 1.6, (Math.random() - 0.5) * 0.6, Math.random() < 0.5 ? 0xff9a20 : 0xffd040, 0.1, 0.6, -0.6);
+      }
+    });
+    sync(traps, state.traps, makeTrap, (m, tr) => {
+      m.position.set(tr.x, 0, tr.z);
+      const st = trapState(state, tr);
+      m.userData.plate.material = std(st === 1 ? 0xc03a2a : 0x3a3a3c);
+      const y = st === 0 ? -0.3 : st === 1 ? 0.0 : 0.3;
+      m.userData.sp.forEach((sp, i) => { sp.position.y = y + (i === 4 ? 0.05 : 0); });
+    });
+    sync(teles, state.tele, makeTele, (m, tl) => {
+      const k = 1 - tl.t / tl.t0;
+      const f = m.userData.fill;
+      f.material.opacity = 0.18 + 0.4 * k;
+      if (tl.kind === 'circle') {
+        m.position.set(tl.x, 0.05, tl.z);
+        f.scale.set(tl.r * (0.25 + 0.75 * k), 1, tl.r * (0.25 + 0.75 * k));
+      } else {
+        m.position.set(tl.x + tl.dx * tl.len / 2, 0.06, tl.z + tl.dz * tl.len / 2);
+        m.rotation.y = Math.atan2(tl.dx, tl.dz);
+        f.scale.set(tl.w * (0.3 + 0.7 * k), 0.05, tl.len);
+      }
+    });
     sync(
       zones, state.zones,
       (z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.06, 6), new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.55 })); return m; },

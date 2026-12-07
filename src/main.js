@@ -1,6 +1,7 @@
 import { ensureSignedIn } from './firebase/index.js';
 import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
-import { ABIL } from './game/data.js';
+import { ABIL, ENEMIES } from './game/data.js';
+const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
 import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
 import { createUI } from './ui.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
@@ -138,6 +139,16 @@ function frame(now) {
     else if (ev.type === 'xp') dmgNumber({ x: ev.x, z: ev.z, v: ev.v, xp: true });
     else if (ev.type === 'levelup') { toast(`Stufe ${ev.level}! Du bist gewachsen. 3 Attributpunkte (I)`, 4500); ui.refresh(); saveLocal(state.char); }
     else if (ev.type === 'item') { toast(`Gefunden: ${ev.item.name}`, 2500); ui.refresh(); }
+    else if (ev.type === 'chest') toast(ev.kind === 'boss' ? 'Schatz des Bosses!' : 'Truhe geöffnet!', 2500);
+    else if (ev.type === 'locked') toast('Die Truhe ist verschlossen. Entzünde alle drei Feuerschalen im Raum (22 s Zeit).', 4000);
+    else if (ev.type === 'brazier') toast('Feuerschale entzündet', 1500);
+    else if (ev.type === 'puzzle') toast('Rätsel gelöst! Die Truhe ist entsperrt.', 3500);
+    else if (ev.type === 'puzzlefail') toast('Die Flammen sind erloschen. Noch einmal!', 3000);
+    else if (ev.type === 'secret') { toast('Die rissige Wand bricht auf – ein Geheimraum!', 4000); }
+    else if (ev.type === 'phase') toast(`${ev.name}: Phase ${ev.phase}!`, 3000);
+    else if (ev.type === 'expose') toast('Schwachpunkt freigelegt – jetzt zuschlagen!', 2200);
+    else if (ev.type === 'summon') toast('Der Boss ruft Verstärkung!', 2000);
+    else if (ev.type === 'bossdead') toast(`${ev.name} besiegt!`, 4000);
     else if (ev.type === 'invfull') toast('Inventar voll!', 2000);
   }
   if (state.travel) { enter(state.travel); requestAnimationFrame(frame); return; }
@@ -174,7 +185,15 @@ function frame(now) {
   const near = state.near;
   slots.use.classList.toggle('on', !!near);
   $('hint').style.display = near ? 'block' : 'none';
-  $('hint').textContent = near ? (near.type === 'portal' ? `E – ${near.label}` : `E – Mit ${near.npc.name} sprechen`) : '';
+  $('hint').textContent = near ? (near.type === 'npc' ? `E – Mit ${near.npc.name} sprechen` : `E – ${near.label}`) : '';
+  const boss = state.enemies.find((e) => e.boss && e.aggro);
+  const bb = $('bossbar');
+  bb.style.display = boss ? 'block' : 'none';
+  if (boss) {
+    bb.firstChild.textContent = ENEMY_NAME[boss.kind] + (boss.expose > 0 ? ' – Schwachpunkt frei!' : '');
+    bb.classList.toggle('exposed', boss.expose > 0);
+    bb.querySelector('i').style.width = (100 * Math.max(0, boss.hp) / boss.maxHp) + '%';
+  }
   for (const l of labels) {
     const d = Math.hypot(l.n.x - p.x, l.n.z - p.z);
     const sp = renderer.project(l.n.x, 2.5, l.n.z);

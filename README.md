@@ -53,3 +53,13 @@ Bekannt / ehrlich:
 - **Firestore-Regeln sind eine Zwischenlösung** (Spark-Plan, keine Cloud Functions): der Client darf nur sein eigenes Dokument schreiben, mit Grenzen für Level (+2 je Schreibvorgang), Gold (+3000) und Größe. Das ist **kein echter Cheat-Schutz**; dafür braucht es Cloud Functions (Blaze-Plan). Die neuen Regeln in `firestore.rules` müssen von Hand in der Firebase-Konsole eingefügt werden.
 - Der Cloud-Speicher wurde **nicht live getestet** (Sandbox erreicht Firebase nicht). Lokales Speichern läuft.
 - Wände können den Schleim teilweise verdecken. Nur Feuerschleim und 3 neutrale Fähigkeiten bis Phase 6. Fähigkeits-Ränge (Aufwerten) folgen mit dem Magierturm in Phase 4.
+
+### Phase 3 – Dungeon-Inhalt (Wurzelwald und alle Gebiete)
+Neu:
+- **Truhen** (normal, verschlossen, geheim, Mini-Boss, Boss) mit Gegenständen, Gold und manchmal Tränken; öffnen mit E.
+- **Rätselraum**: drei Feuerschalen müssen innerhalb von 22 s entzündet werden (sonst erlöschen sie), das entsperrt eine bessere Truhe.
+- **Stachelfallen** (Warnung, dann Schaden; Rolle macht unverwundbar).
+- **Geheimraum** hinter einer rissigen Wand: ein Aufschlag, die Flammenexplosion oder ein Feuerball in der Nähe sprengt sie auf; dahinter wartet eine bessere Truhe.
+- **Mini-Boss (Wurzelwächter)** und **Endboss (Der Alte Wurzelkönig)** mit Telegraph-Angriffen (Kreis, Linie, Dornenring), drei Phasen, Verstärkung ab Phase 2 und **freigelegtem Schwachpunkt** (doppelter Schaden) nach jedem großen Aufschlag. Der Dungeon gilt erst nach dem Endboss als gesäubert; der Boss lässt eine Schatztruhe mit mindestens seltener Beute (40 % Chance auf Legendäres) zurück. Boss-Leiste oben.
+Getestet: `npm test` (32 Tests, u. a. 40 zufällige Dungeons haben alle Inhalte, Geheimraum erst nach dem Aufbrechen erreichbar, Rätsel und Zeitlimit, Fallenphasen, Telegraph weicht aus/trifft, Schwachpunkt, Phasen, Boss-Tod und -Truhe), Build, Headless-Screenshots (Boss, Rätselraum, Fallen).
+Bekannt: Bosse und Mini-Bosse sehen in allen Gebieten gleich aus und heißen Wurzelwächter/Wurzelkönig; gebietsspezifische Bosse folgen in Phase 6. Der Schleim kann hinter hohen Wänden verdeckt sein. Kein Sound.
