@@ -2,13 +2,18 @@
 // Liefert ein einheitliches Input-Objekt in WELT-Koordinaten (Kamera ist isometrisch gedreht).
 const DEAD = 0.18;
 const dz = (v) => (Math.abs(v) > DEAD ? v : 0);
-const ACTS = ['atk', 'heavy', 'roll', 'fire', 'use'];
+const ACTS = ['atk', 'heavy', 'roll', 'a1', 'a2', 'a3', 'ult', 'potion', 'use', 'menu'];
 const KEYS = {
   atk: ['KeyJ'],
   heavy: ['KeyK'],
   roll: ['Space', 'ShiftLeft', 'ShiftRight'],
-  fire: ['KeyQ', 'KeyF'],
+  a1: ['KeyQ'],
+  a2: ['KeyR'],
+  a3: ['KeyF'],
+  ult: ['KeyC'],
+  potion: ['KeyH'],
   use: ['KeyE'],
+  menu: ['KeyI', 'Tab'],
 };
 
 // Bildschirm (rechts, unten) -> Welt (x, z) bei Kamera auf (1,1,1) blickend
@@ -16,15 +21,16 @@ const toWorld = (sx, sy) => ({ x: (sx + sy) / Math.SQRT2, z: (-sx + sy) / Math.S
 
 export function createInput(area, btns) {
   const keys = new Set();
-  const held = { atk: false, heavy: false, roll: false, fire: false, use: false };
-  const latch = { atk: false, heavy: false, roll: false, fire: false, use: false };
+  const held = {};
+  const latch = {};
   const st = { ptr: null, ptrT: -1e9, mouseBtn: 0, restart: false, joy: null, joyVec: { x: 0, y: 0 } };
 
   addEventListener('keydown', (e) => {
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
     if (!e.repeat) for (const a of ACTS) if (KEYS[a].includes(e.code)) latch[a] = true;
     keys.add(e.code);
     if (e.code === 'Enter') st.restart = true;
+    if (typeof window.__uiOpen === 'function' && window.__uiOpen()) return;
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); st.mouseBtn = 0; for (const a of ACTS) held[a] = false; });
@@ -109,11 +115,12 @@ export function createInput(area, btns) {
       sy += st.joyVec.y;
 
       const on = {};
-      for (const a of ACTS) on[a] = held[a] || latch[a] || KEYS[a].some((c) => keys.has(c));
+      for (const a of ACTS) on[a] = !!(held[a] || latch[a] || KEYS[a]?.some((c) => keys.has(c)));
       if (st.mouseBtn & 1) on.atk = true;
       if (st.mouseBtn & 2) on.heavy = true;
       let restart = st.restart;
-      on.use = latch.use; // Nutzen zählt nur als einzelner Tastendruck, nie gehalten
+      on.use = !!latch.use; // Nutzen/Menü zählen nur als einzelner Tastendruck, nie gehalten
+      on.menu = !!latch.menu;
 
       const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
       if (gp) {
@@ -125,10 +132,17 @@ export function createInput(area, btns) {
         on.atk = on.atk || b(7) || b(2);
         on.heavy = on.heavy || b(5) || b(1);
         on.roll = on.roll || b(0);
-        on.fire = on.fire || b(6) || b(3);
+        on.a1 = on.a1 || b(6) || b(3);
+        on.a2 = on.a2 || b(8);
+        on.a3 = on.a3 || b(10);
+        on.ult = on.ult || b(11);
+        on.potion = on.potion || b(12);
         const gpUse = b(4);
         if (gpUse && !st.gpUse) on.use = true;
         st.gpUse = gpUse;
+        const gpMenu = b(13);
+        if (gpMenu && !st.gpMenu) on.menu = true;
+        st.gpMenu = gpMenu;
         restart = restart || b(9);
       }
 
@@ -143,7 +157,7 @@ export function createInput(area, btns) {
       }
       st.restart = false;
       for (const a of ACTS) latch[a] = false;
-      return { mx: m.x, mz: m.z, ax, az, atk: on.atk, heavy: on.heavy, roll: on.roll, fire: on.fire, use: on.use, restart };
+      return { mx: m.x, mz: m.z, ax, az, atk: on.atk, heavy: on.heavy, roll: on.roll, a1: on.a1, a2: on.a2, a3: on.a3, ult: on.ult, potion: on.potion, use: on.use, menu: on.menu, restart };
     },
   };
 }

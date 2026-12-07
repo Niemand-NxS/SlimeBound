@@ -37,3 +37,19 @@ Plan: `docs/PLAN.md`. Steuerung: WASD, J/Linksklick, K/Rechtsklick, Leertaste, Q
 Test-URLs: `?start=dungeon` startet im Dungeon, `?h=N` erzwingt ein Gebiet.
 Getestet: `npm test` (13 Tests: Karten-Erreichbarkeit, Wandkollision, Wegfindung, Kampf, Portale/NPCs, 3-Minuten-Bot), Build, Headless-Render von Dorf und Dungeon ohne Konsolenfehler. Nicht getestet: Touch/Gamepad auf echten Geräten.
 Bekannt: **andere Spieler im Dorf fehlen noch** (kommt mit dem Multiplayer, Phase 5); Wände können Sicht teilweise verdecken; nur Feuerschleim; kein Speicherstand, kein Sound.
+
+### Phase 2 – Charakterentwicklung (Mucoria)
+Neu:
+- **Name**: das Spiel heißt jetzt Mucoria. **Fix**: Der Schleim wird beim schnellen Laufen nicht mehr verzerrt (kein Nachziehen der oberen Hälfte).
+- **Satte Farben** in Welt, UI und Schleim (kräftig, kein Neon).
+- **Level 1–50** mit Erfahrung, 3 Attributpunkten pro Stufe (Stärke, Vitalität, Gewandtheit, Magie), Heilung beim Aufstieg.
+- **Wachstum**: der Schleim wächst stetig von 0,65× auf 2,4× Größe, die Hitbox bleibt gleich; große Schleime sind etwas langsamer.
+- **Waffen** (Schwert, Großschwert, Dolch, Stab, Bogen, Hammer) mit eigener Reichweite/Tempo; Ausrüstung in 7 Plätzen, 5 Seltenheiten, Affixe, Stufe des Gegenstands, 6 Legendäre mit eigenen Effekten.
+- **Fähigkeiten**: bis zu 3 ausrüstbare (Q/R/F) + Ultimative (C) + Trank (H); Feuerball (Brand), Flammenexplosion, Feuerspur, Inferno, Schleimwurf, Stampfer, Heilgel. Gegnerstatus Brand, Schaden-Zahlen, Krit, Lebensraub.
+- **Charaktermenü** (I / Tab / Button „Held“): Ausrüstung, Inventar (30 Plätze), Attribute, Fähigkeiten. Verkaufen im Dorf.
+- **Speichern**: `localStorage` (alle 10 s und beim Ortswechsel) und – wenn angemeldet – Firestore `players/{uid}` (alle 45 s). Geladene Daten werden bereinigt (`sanitize`).
+Getestet: `npm test` (24 Tests, u. a. XP/Level, Wachstum, Items, Bereinigung manipulierter Daten, Waffen, Brand/Spur/Heilung, Drops, Legendäre), Build, Headless-Screenshot von Dungeon und Menü.
+Bekannt / ehrlich:
+- **Firestore-Regeln sind eine Zwischenlösung** (Spark-Plan, keine Cloud Functions): der Client darf nur sein eigenes Dokument schreiben, mit Grenzen für Level (+2 je Schreibvorgang), Gold (+3000) und Größe. Das ist **kein echter Cheat-Schutz**; dafür braucht es Cloud Functions (Blaze-Plan). Die neuen Regeln in `firestore.rules` müssen von Hand in der Firebase-Konsole eingefügt werden.
+- Der Cloud-Speicher wurde **nicht live getestet** (Sandbox erreicht Firebase nicht). Lokales Speichern läuft.
+- Wände können den Schleim teilweise verdecken. Nur Feuerschleim und 3 neutrale Fähigkeiten bis Phase 6. Fähigkeits-Ränge (Aufwerten) folgen mit dem Magierturm in Phase 4.

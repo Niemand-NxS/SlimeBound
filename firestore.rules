@@ -1,15 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Spielstände, Level, Inventar, Währung etc. darf der Client nur lesen.
-    // Schreiben passiert ausschließlich über Cloud Functions (Admin SDK umgeht die Rules).
+    // ZWISCHENLÖSUNG (Spark-Plan, keine Cloud Functions): Spieler dürfen NUR ihr eigenes Dokument schreiben,
+    // mit Grenzen für Level, Gold und Größe. Das verhindert grobe Manipulation (Level 50 sofort, Millionen Gold),
+    // ist aber KEIN echter Schutz gegen gezieltes Cheaten. Endziel: Schreiben nur über Cloud Functions (write: false).
     match /players/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
-      allow write: if false;
-      match /{sub=**} {
-        allow read: if request.auth != null && request.auth.uid == uid;
-        allow write: if false;
-      }
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'level', 'gold', 'updated', 'data'])
+        && request.resource.data.level is int && request.resource.data.level >= 1 && request.resource.data.level <= 10
+        && request.resource.data.gold is int && request.resource.data.gold >= 0 && request.resource.data.gold <= 3000
+        && request.resource.data.data is string && request.resource.data.data.size() < 60000;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'level', 'gold', 'updated', 'data'])
+        && request.resource.data.level is int && request.resource.data.level >= resource.data.level && request.resource.data.level <= 50
+        && request.resource.data.level <= resource.data.level + 2
+        && request.resource.data.gold is int && request.resource.data.gold >= 0
+        && request.resource.data.gold <= resource.data.gold + 3000
+        && request.resource.data.data is string && request.resource.data.data.size() < 60000;
+      allow delete: if false;
     }
     match /{document=**} {
       allow read, write: if false;

@@ -4,9 +4,17 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CFG } from './sim.js';
 import { T, hash } from './world.js';
+import { RARITY } from './data.js';
 
-const SLIME_BODY = 0xc4503a; // Feuerschleim (erste Farbe)
-const SLIME_CORE = 0xe08a3c;
+const SLIME_BODY = 0xf2461e; // Feuerschleim (erste Farbe)
+const SLIME_CORE = 0xffa21c;
+// Sattere Farben (kräftig, aber nicht neon): Sättigung anheben, Helligkeit unangetastet
+const vivid = (hex, k = 1.9) => {
+  const c = new THREE.Color(hex);
+  const hsl = {};
+  c.getHSL(hsl);
+  return c.setHSL(hsl.h, Math.min(0.85, hsl.s * k), hsl.l).getHex();
+};
 const shade = (hex, f) => new THREE.Color(hex).multiplyScalar(f).getHex();
 
 export function createRenderer(parent) {
@@ -31,7 +39,7 @@ export function createRenderer(parent) {
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const matCache = new Map();
   const std = (color) => {
-    if (!matCache.has(color)) matCache.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    if (!matCache.has(color)) matCache.set(color, new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85 }));
     return matCache.get(color);
   };
   const basic = (color) => new THREE.MeshBasicMaterial({ color });
@@ -123,7 +131,7 @@ export function createRenderer(parent) {
     const g = new THREE.Group();
     const inner = new THREE.Group();
     g.add(inner);
-    if (e.kind === 'spitter') {
+    if (e.kind === 'spuckpflanze') {
       part(inner, 0.35, 1.0, 0.35, theme.leaf, 0, 0.5, 0);
       part(inner, 0.9, 0.7, 0.9, theme.enemy2, 0, 1.25, 0);
       part(inner, 0.5, 0.25, 0.1, 0x2a1a16, 0, 1.1, 0.46);
@@ -137,12 +145,12 @@ export function createRenderer(parent) {
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, 0.22, 0.65, 0.48);
     }
     const flashM = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
-    flashM.scale.set(1.05, e.kind === 'spitter' ? 1.9 : 1.2, 1.05);
-    flashM.position.y = e.kind === 'spitter' ? 0.95 : 0.6;
+    flashM.scale.set(1.05, e.kind === 'spuckpflanze' ? 1.9 : 1.2, 1.05);
+    flashM.position.y = e.kind === 'spuckpflanze' ? 0.95 : 0.6;
     flashM.visible = false;
     inner.add(flashM);
     const bar = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xd9604c }));
-    bar.position.y = e.kind === 'spitter' ? 2.15 : 1.6;
+    bar.position.y = e.kind === 'spuckpflanze' ? 2.15 : 1.6;
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
@@ -192,7 +200,7 @@ export function createRenderer(parent) {
 
   // ---------- Welt ----------
   let envGroup = null, envMesh = null, theme = null, world = null;
-  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map();
+  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map(), drops = new Map(), zones = new Map();
   const npcMeshes = [], portalMeshes = [];
   const rings = [];
   const camTarget = new THREE.Vector3();
@@ -306,7 +314,7 @@ export function createRenderer(parent) {
     L.forEach((v, i) => {
       m4.compose(v3.set(v.x, v.y, v.z), qI, v3s.set(v.sx, v.sy, v.sz));
       mesh.setMatrixAt(i, m4);
-      mesh.setColorAt(i, c.setHex(v.color));
+      mesh.setColorAt(i, c.setHex(vivid(v.color)));
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -330,10 +338,10 @@ export function createRenderer(parent) {
     for (const n of world.npcs) { const m = makeNpc(n); envGroup.add(m); npcMeshes.push(m); }
     for (const pt of world.portals) { const m = makePortal(pt); envGroup.add(m); portalMeshes.push(m); }
     scene.add(envGroup);
-    scene.background = new THREE.Color(theme.sky);
-    hemi.color.setHex(theme.light);
-    sun.color.setHex(theme.light);
-    for (const m of [enemies, shots, eshots, loot]) {
+    scene.background = new THREE.Color(vivid(theme.sky, 1.3));
+    hemi.color.setHex(vivid(theme.light, 1.2));
+    sun.color.setHex(vivid(theme.light, 1.2));
+    for (const m of [enemies, shots, eshots, loot, drops, zones]) {
       for (const o of m.values()) scene.remove(o);
       m.clear();
     }
@@ -392,19 +400,22 @@ export function createRenderer(parent) {
         break;
       case 'slam': {
         spring.sy = 0.5; spring.v = 0; shake = Math.max(shake, 0.3);
-        const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+        const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ev.color || 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
         r.rotation.x = -Math.PI / 2;
         r.position.set(ev.x, 0.06, ev.z);
         r.userData = { life: 0.35, max: ev.r };
         scene.add(r);
         rings.push(r);
-        burst(ev.x, ev.z, 26, [0xb89a74, 0x8a7a60, 0xf0a040], 5, 3, 0.16, 0.6, 0.15);
+        burst(ev.x, ev.z, 26, [0xb89a74, 0x8a7a60, ev.color || 0xf0a040], 5, 3, 0.16, 0.6, 0.15);
         break;
       }
       case 'fire': spring.v -= 4; break;
+      case 'heal': burst(p.x, p.z, 16, [ev.color || 0x70e090, 0xf4efe2], 2.5, 3, 0.12, 0.7, -0.2); break;
+      case 'bolt': for (let i = 0; i < 8; i++) spark(ev.x + (ev.x2 - ev.x) * i / 7, 0.8 + (i % 2) * 0.3, ev.z + (ev.z2 - ev.z) * i / 7, 0, 0.5, 0, 0xfff0a0, 0.14, 0.3, 0); break;
+      case 'levelup': burst(p.x, p.z, 50, [0xffd040, 0xffffff, 0xff9020], 6, 7, 0.14, 1.2, -0.3); break;
       case 'explode':
         shake = Math.max(shake, 0.12);
-        burst(ev.x, ev.z, 28, [0xf0a040, 0xd9573a, 0x8a3a24, 0x3a2a24], 4.5, 4, 0.2, 0.55, 0.5);
+        burst(ev.x, ev.z, 28, [ev.color || 0xf0a040, 0xd9573a, 0x8a3a24, 0x3a2a24], 4.5, 4, 0.2, 0.55, 0.5);
         break;
       case 'hit': burst(ev.x, ev.z, 6, [0xf4efe2, 0xf0a040], 3, 2, 0.1, 0.3, 0.7); break;
       case 'kill': burst(ev.x, ev.z, 18, [theme.enemy, theme.leaf, 0x2a1a16], 3.5, 3.5, 0.18, 0.6, 0.5); break;
@@ -441,13 +452,15 @@ export function createRenderer(parent) {
     let sy = spring.sy;
     if (p.dead) sy = 0.25;
     const sxz = 1 / Math.sqrt(sy);
-    pivot.scale.set(sxz, sy, sxz);
-    pivot.position.y = 0.6 * sy + hopY;
+    const g = (state.stats && state.stats.growth) || 1;
+    pivot.scale.set(sxz * g, sy * g, sxz * g);
+    pivot.position.y = 0.6 * sy * g + hopY * Math.sqrt(g);
     pivot.rotation.x = p.rollT > 0 ? (1 - p.rollT / CFG.rollTime) * Math.PI * 2 : 0;
     const yaw = Math.atan2(p.fx, p.fz);
     slime.position.set(p.x, 0, p.z);
     slime.rotation.y = yaw;
     marker.position.set(p.x, 0.03, p.z);
+    marker.scale.setScalar(Math.max(0.8, g));
     marker.visible = !p.dead;
     slime.visible = p.invuln <= 0 || p.rollT > 0 || Math.floor(t * 20) % 2 === 0;
 
@@ -506,13 +519,27 @@ export function createRenderer(parent) {
     sync(shots, state.shots, makeFire, (m, sh) => {
       m.position.set(sh.x, 0.8, sh.z);
       m.rotation.y = t * 8;
-      spark(sh.x, 0.8, sh.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? 0xf0a040 : 0xd9573a, 0.14, 0.35, -1);
+      spark(sh.x, 0.8, sh.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? (sh.color || 0xf0a040) : 0xd9573a, 0.14, 0.35, -1);
     });
     sync(eshots, state.eshots, makeSeed, (m, sh) => { m.position.set(sh.x, 0.7, sh.z); m.rotation.y = t * 6; m.rotation.x = t * 4; });
     sync(
       loot, state.loot,
       () => { const m = new THREE.Mesh(gemGeo, gemMat); m.castShadow = true; return m; },
       (m, l) => { m.position.set(l.x, 0.45 + Math.sin(t * 4 + l.id) * 0.08, l.z); m.rotation.y = t * 2; },
+    );
+
+    sync(
+      drops, state.drops,
+      (d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: vivid(RARITY[d.item.r].color), emissive: RARITY[d.item.r].color, emissiveIntensity: 0.35, roughness: 0.4 })); m.castShadow = true; return m; },
+      (m, d) => {
+        m.position.set(d.x, 0.5 + Math.sin(t * 3 + d.id) * 0.1, d.z); m.rotation.y = t * 1.5; m.rotation.x = 0.4;
+        if (d.item.r >= 2 && Math.random() < 0.25) spark(d.x, 0.2, d.z, 0, 2, 0, RARITY[d.item.r].color, 0.1, 0.7, -0.5);
+      },
+    );
+    sync(
+      zones, state.zones,
+      (z) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.06, 6), new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.55 })); return m; },
+      (m, z) => { m.position.set(z.x, 0.05, z.z); m.scale.set(z.r, 1, z.r); m.material.opacity = 0.25 + 0.3 * Math.min(1, z.t / 0.8); m.rotation.y = t; if (Math.random() < 0.2) spark(z.x + (Math.random() - 0.5) * z.r, 0.2, z.z + (Math.random() - 0.5) * z.r, 0, 1.5, 0, z.color, 0.12, 0.5, -0.6); },
     );
 
     for (let i = rings.length - 1; i >= 0; i--) {

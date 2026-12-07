@@ -1,6 +1,6 @@
 // Charakter: Level, Erfahrung, Wachstum, Attribute, Ausrüstung, abgeleitete Werte, Speicherformat.
 import { SLIMES, NEUTRAL_ABIL, ABIL, WEAPONS, MAX_INV } from './data.js';
-import { startWeapon, upMult, isValidItem } from './items.js';
+import { startWeapon, upMult, isValidItem, itemValue } from './items.js';
 
 export const MAX_LEVEL = 50;
 export const xpNeed = (lvl) => Math.round(30 * Math.pow(lvl, 1.55));
@@ -95,9 +95,11 @@ export function sanitize(raw) {
   c.level = clamp(Math.floor(+raw.level || 1), 1, MAX_LEVEL);
   c.xp = clamp(Math.floor(+raw.xp || 0), 0, xpNeed(c.level));
   const a = raw.attrs || {};
-  c.attrs = { str: clamp(a.str | 0, 0, 200), vit: clamp(a.vit | 0, 0, 200), agi: clamp(a.agi | 0, 0, 200), mag: clamp(a.mag | 0, 0, 200) };
-  const spent = c.attrs.str + c.attrs.vit + c.attrs.agi + c.attrs.mag;
-  c.points = clamp(raw.points | 0, 0, Math.max(0, (c.level - 1) * 3 - spent));
+  // Gesamtbudget: 3 Punkte pro Stufe; zu viel verteilte Punkte werden verworfen
+  let budget = (c.level - 1) * 3;
+  c.attrs = { str: 0, vit: 0, agi: 0, mag: 0 };
+  for (const k of Object.keys(c.attrs)) { const v = Math.min(clamp(a[k] | 0, 0, 200), budget); c.attrs[k] = v; budget -= v; }
+  c.points = clamp(raw.points | 0, 0, budget);
   c.gold = clamp(Math.floor(+raw.gold || 0), 0, 9999999);
   c.potions = clamp(raw.potions | 0, 0, 99);
   c.inv = (Array.isArray(raw.inv) ? raw.inv : []).filter(isValidItem).slice(0, MAX_INV);
@@ -111,4 +113,44 @@ export function sanitize(raw) {
   c.stats = { kills: Math.max(0, raw.stats?.kills | 0), dungeons: Math.max(0, raw.stats?.dungeons | 0), bosses: Math.max(0, raw.stats?.bosses | 0) };
   c.updated = +raw.updated || 0;
   return c;
+}
+
+// ---------- Aktionen auf dem Charakter (Menüs rufen diese auf; alles bleibt gültig) ----------
+export function spendPoint(c, attr) {
+  if (c.points <= 0 || !(attr in c.attrs) || c.attrs[attr] >= 200) return false;
+  c.attrs[attr]++;
+  c.points--;
+  return true;
+}
+export function equipItem(c, id) {
+  const i = c.inv.findIndex((x) => x.id === id);
+  if (i < 0) return false;
+  const it = c.inv[i];
+  const old = c.equip[it.slot];
+  c.equip[it.slot] = it;
+  c.inv.splice(i, 1);
+  if (old) c.inv.push(old);
+  return true;
+}
+export function unequipItem(c, slot) {
+  const it = c.equip[slot];
+  if (!it || slot === 'weapon' || c.inv.length >= MAX_INV) return false;
+  c.inv.push(it);
+  delete c.equip[slot];
+  return true;
+}
+export function sellItem(c, id) {
+  const i = c.inv.findIndex((x) => x.id === id);
+  if (i < 0) return 0;
+  const g = Math.max(1, Math.floor(itemValue(c.inv[i]) * 0.4));
+  c.inv.splice(i, 1);
+  c.gold += g;
+  return g;
+}
+export function setAbility(c, slot, id) {
+  if (slot < 0 || slot > 2) return false;
+  if (id !== null && !ownedAbilities(c).includes(id)) return false;
+  if (id !== null) { const j = c.abil.equipped.indexOf(id); if (j >= 0) c.abil.equipped[j] = c.abil.equipped[slot]; }
+  c.abil.equipped[slot] = id;
+  return true;
 }

@@ -1,5 +1,9 @@
 import { ensureSignedIn } from './firebase/index.js';
-import { createState, step, CFG } from './game/sim.js';
+import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
+import { ABIL } from './game/data.js';
+import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
+import { createUI } from './ui.js';
+import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
 import { createRenderer } from './game/render.js';
 import { createInput } from './game/input.js';
@@ -15,11 +19,14 @@ const forced = forcedParam !== null && !Number.isNaN(parseInt(forcedParam, 10)) 
 const currentHour = () => (forced !== null ? forced : Math.floor(Date.now() / HOUR_MS));
 
 const renderer = createRenderer($('game'));
-const slots = { atk: q('atk'), heavy: q('heavy'), roll: q('roll'), fire: q('fire'), use: q('use') };
+const slots = {};
+for (const k of ['atk', 'heavy', 'roll', 'a1', 'a2', 'a3', 'ult', 'potion', 'menu', 'use']) slots[k] = q(k);
 const input = createInput($('game'), slots);
 
 let run = 0;
-let state = createState(currentHour(), {}, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
+let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
+const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); });
+let user = null;
 renderer.setTheme(state);
 
 let toastTimer = 0;
@@ -44,7 +51,8 @@ function buildLabels() {
   });
 }
 function enter(mode) {
-  const carry = { gold: state.gold, kills: state.kills, hp: state.player.hp };
+  saveLocal(state.char);
+  const carry = { char: state.char, kills: state.kills, hp: state.player.hp };
   if (mode === 'dungeon') run++;
   state = createState(currentHour(), carry, mode, run);
   renderer.setTheme(state);
@@ -56,7 +64,16 @@ toast(state.theme.name);
 
 // Backend im Hintergrund: Solo-Spiel läuft immer, auch ohne Verbindung
 ensureSignedIn()
-  .then((u) => { $('net').textContent = u ? 'Online' : 'Solo'; })
+  .then(async (u) => {
+    user = u;
+    $('net').textContent = u ? 'Online' : 'Solo';
+    const remote = await loadRemote(u);
+    if (remote && remote.updated > state.char.updated && remote.level >= state.char.level) {
+      Object.assign(state.char, remote);
+      refreshStats(state);
+      toast('Spielstand aus der Cloud geladen');
+    }
+  })
   .catch(() => { $('net').textContent = 'Solo (offline)'; });
 
 function nearestEnemy(s) {
@@ -76,7 +93,22 @@ const fmt = (ms) => {
 };
 const setCd = (el, cd, max) => el.style.setProperty('--cd', Math.min(1, cd / max) * 100 + '%');
 
-let heartsKey = '';
+let dmgCount = 0;
+function dmgNumber(ev) {
+  if (dmgCount > 40) return;
+  const sp = renderer.project(ev.x, 1.6, ev.z);
+  if (!sp.visible) return;
+  const el = document.createElement('div');
+  el.className = 'dn' + (ev.crit ? ' crit' : '') + (ev.hurt ? ' hurt' : '') + (ev.heal ? ' heal' : '') + (ev.xp ? ' xp' : '');
+  el.textContent = ev.xp ? `+${ev.v} EP` : (ev.heal ? '+' : '') + ev.v + (ev.crit ? '!' : '');
+  el.style.transform = `translate(${sp.x + (Math.random() - 0.5) * 24}px, ${sp.y}px)`;
+  $('dmg').appendChild(el);
+  dmgCount++;
+  setTimeout(() => { el.remove(); dmgCount--; }, 900);
+}
+let saveT = 0;
+let remoteT = 0;
+const abLabel = (el, text) => { const sp = el.querySelector('span'); if (sp && sp.textContent !== text) sp.textContent = text; };
 let last = performance.now();
 let acc = 0;
 function frame(now) {
@@ -85,6 +117,8 @@ function frame(now) {
   acc += dt;
 
   const inp = input.read(renderer.screenToGround, state.player);
+  if (inp.menu) ui.toggle();
+  if (ui.isOpen()) { for (const k of Object.keys(inp)) if (k !== 'menu') inp[k] = typeof inp[k] === 'number' ? 0 : false; }
   if (!inp.ax && !inp.az) {
     const e = nearestEnemy(state);
     if (e) { inp.ax = e.x - state.player.x; inp.az = e.z - state.player.z; }
@@ -93,29 +127,49 @@ function frame(now) {
     step(state, inp, STEP);
     acc -= STEP;
   }
+  saveT += dt; remoteT += dt;
+  if (saveT > 10) { saveT = 0; saveLocal(state.char); }
+  if (remoteT > 45) { remoteT = 0; saveRemote(user, state.char); }
 
   for (const ev of state.events) {
     if (ev.type === 'talk') toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000);
-    else if (ev.type === 'cleared') toast('Dungeon gesäubert! +5 Gold. Das Portal bringt dich zurück ins Dorf.', 5000);
+    else if (ev.type === 'cleared') toast(`Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000);
+    else if (ev.type === 'dmg') dmgNumber(ev);
+    else if (ev.type === 'xp') dmgNumber({ x: ev.x, z: ev.z, v: ev.v, xp: true });
+    else if (ev.type === 'levelup') { toast(`Stufe ${ev.level}! Du bist gewachsen. 3 Attributpunkte (I)`, 4500); ui.refresh(); saveLocal(state.char); }
+    else if (ev.type === 'item') { toast(`Gefunden: ${ev.item.name}`, 2500); ui.refresh(); }
+    else if (ev.type === 'invfull') toast('Inventar voll!', 2000);
   }
   if (state.travel) { enter(state.travel); requestAnimationFrame(frame); return; }
 
   const p = state.player;
   const village = state.mode === 'village';
-  if (heartsKey !== p.hp + '/' + p.maxHp) {
-    heartsKey = p.hp + '/' + p.maxHp;
-    $('hearts').innerHTML = Array.from({ length: p.maxHp }, (_, i) => `<div class="heart${i < p.hp ? ' full' : ''}"></div>`).join('');
-  }
+  const c = state.char;
+  $('lv').textContent = `${c.name} · Stufe ${c.level}`;
+  $('hpbar').firstChild.style.width = (100 * p.hp / p.maxHp) + '%';
+  $('hpbar').lastChild.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}${p.shield > 0 ? ' +' + Math.ceil(p.shield) : ''}`;
+  $('xpbar').firstChild.style.width = (c.level >= MAX_LEVEL ? 100 : 100 * c.xp / xpNeed(c.level)) + '%';
   $('stats').textContent = village
-    ? `Gold ${state.gold}  ·  Besiegt ${state.kills}`
-    : `Gold ${state.gold}  ·  Besiegt ${state.kills}  ·  Gegner übrig ${state.enemies.length}`;
+    ? `Gold ${c.gold}  ·  Besiegt ${state.kills}`
+    : `Gold ${c.gold}  ·  Besiegt ${state.kills}  ·  Gegner übrig ${state.enemies.length}`;
   const next = forced !== null ? '' : ` · Wandlung in ${fmt((Math.floor(Date.now() / HOUR_MS) + 1) * HOUR_MS - Date.now())}`;
   $('theme').textContent = village ? `Dorf · Portal führt nach: ${themeForHour(currentHour()).name}${next}` : state.theme.name;
   $('death').style.display = p.dead ? 'flex' : 'none';
-  setCd(slots.atk, p.cdAtk, CFG.atkCd);
-  setCd(slots.heavy, p.cdHeavy, CFG.heavyCd);
-  setCd(slots.roll, p.cdRoll, CFG.rollCd);
-  setCd(slots.fire, p.cdFire, CFG.fireCd);
+  const wp = state.stats.weapon;
+  setCd(slots.atk, p.cd.atk, wp.cd);
+  setCd(slots.heavy, p.cd.heavy, CFG.heavyCd * state.stats.cdMult);
+  setCd(slots.roll, p.cd.roll, CFG.rollCd * state.stats.rollCdMult);
+  ['a1', 'a2', 'a3'].forEach((k, i) => {
+    const id = c.abil.equipped[i];
+    abLabel(slots[k], id ? ABIL[id].name : '–');
+    slots[k].style.opacity = id ? 1 : 0.4;
+    setCd(slots[k], id ? p.cd.a[i] : 0, id ? abilCd(state, id) : 1);
+  });
+  const ult = ultOf(c);
+  slots.ult.style.opacity = ult ? 1 : 0.4;
+  setCd(slots.ult, ult ? p.cd.ult : 0, ult ? abilCd(state, ult) : 1);
+  abLabel(slots.potion, `Trank ${c.potions}`);
+  setCd(slots.potion, p.cd.pot, CFG.potionCd);
 
   const near = state.near;
   slots.use.classList.toggle('on', !!near);

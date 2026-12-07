@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { createState, step, CFG } from '../src/game/sim.js';
+import { createState, step, CFG, refreshStats } from '../src/game/sim.js';
+import { newChar, addXp, xpNeed, growthFactor, derive, sanitize, equipItem, spendPoint, MAX_LEVEL } from '../src/game/char.js';
+import { genItem } from '../src/game/items.js';
+import { mulberry32 } from '../src/game/rng.js';
+import { ABIL, RARITY } from '../src/game/data.js';
 import { themeForHour, THEMES } from '../src/game/theme.js';
 import { openWorld, flowField, flowAt, solidCell, T } from '../src/game/world.js';
 
 const DT = 1 / 60;
-const idle = { mx: 0, mz: 0, ax: 0, az: 0, atk: false, heavy: false, roll: false, fire: false, use: false, restart: false };
+const idle = { mx: 0, mz: 0, ax: 0, az: 0, atk: false, heavy: false, roll: false, a1: false, a2: false, a3: false, ult: false, potion: false, use: false, menu: false, restart: false };
 let ok = 0;
 const test = (name, fn) => { fn(); ok++; console.log('ok -', name); };
-const enemy = (id, x, z, hp = 3, kind = 'root') => ({ id, kind, x, z, hp, maxHp: hp, speed: 0, kx: 0, kz: 0, hitT: 0, shootT: 99, aggro: false });
+const enemy = (id, x, z, hp = 30, kind = 'wurzling') => ({ id, kind, lvl: 1, x, z, hp, maxHp: hp, dmg: 3, xp: 6, gold: 1, speed: 0, kx: 0, kz: 0, hitT: 0, shootT: 99, aggro: false, room: 0, burn: null });
 // Offene Testarena ohne Gegner, Spieler in der Mitte
 const arena = () => {
   const s = createState(3, {}, 'dungeon', 1);
@@ -15,6 +19,7 @@ const arena = () => {
   s.enemies = [];
   s.totalEnemies = 0;
   s.player.x = 20; s.player.z = 20;
+  s.stats.critChance = 0; // deterministisch
   s.flowCell = -1;
   return s;
 };
@@ -103,31 +108,31 @@ test('Hieb trifft nur Gegner im Bogen vor dem Spieler', () => {
   const s = arena();
   s.enemies.push(enemy(1, 22, 20), enemy(2, 18, 20));
   step(s, { ...idle, ax: 1, atk: true }, DT);
-  assert.equal(s.enemies.find((e) => e.id === 1).hp, 3 - CFG.atkDmg);
-  assert.equal(s.enemies.find((e) => e.id === 2).hp, 3);
+  assert.equal(s.enemies.find((e) => e.id === 1).hp, 30 - 6);
+  assert.equal(s.enemies.find((e) => e.id === 2).hp, 30);
   step(s, { ...idle, ax: 1, atk: true }, DT);
-  assert.equal(s.enemies.find((e) => e.id === 1).hp, 3 - CFG.atkDmg, 'Abklingzeit');
+  assert.equal(s.enemies.find((e) => e.id === 1).hp, 30 - 6, 'Abklingzeit');
 });
 
 test('Aufschlag trifft in der Fläche und hat Abklingzeit', () => {
   const s = arena();
-  s.enemies.push(enemy(1, 22, 20, 5), enemy(2, 20, 18, 5));
+  s.enemies.push(enemy(1, 22, 20), enemy(2, 20, 18));
   step(s, { ...idle, heavy: true }, DT);
-  assert.ok(s.enemies.every((e) => e.hp === 5 - CFG.heavyDmg));
-  assert.ok(s.player.cdHeavy > 0);
+  assert.ok(s.enemies.every((e) => e.hp === 30 - 13));
+  assert.ok(s.player.cd.heavy > 0);
 });
 
 test('Feuerball explodiert an Wänden und Gegnern, Loot wird eingesammelt', () => {
   const s = arena();
   s.enemies.push(enemy(1, 26, 20, 2));
-  step(s, { ...idle, ax: 1, fire: true }, DT);
+  step(s, { ...idle, ax: 1, a1: true }, DT);
   for (let i = 0; i < 120; i++) step(s, { ...idle, ax: 1 }, DT);
   assert.equal(s.enemies.length, 0);
   assert.equal(s.kills, 1);
-  for (let i = 0; i < 300 && s.gold === 0; i++) step(s, { ...idle, mx: 1 }, DT);
-  assert.ok(s.gold >= 1);
+  for (let i = 0; i < 300 && s.char.gold === 0; i++) step(s, { ...idle, mx: 1 }, DT);
+  assert.ok(s.char.gold >= 1);
   const w = arena();
-  step(w, { ...idle, ax: -1, fire: true }, DT);
+  step(w, { ...idle, ax: -1, a1: true }, DT);
   for (let i = 0; i < 80; i++) step(w, idle, DT);
   assert.equal(w.shots.length, 0);
   assert.ok(w.events.some((e) => e.type === 'explode'));
@@ -141,14 +146,14 @@ test('Rolle macht unverwundbar und bewegt schnell', () => {
   const z0 = s.player.z;
   for (let i = 0; i < 10; i++) step(s, idle, DT);
   assert.ok(s.player.z - z0 > 1.5);
-  assert.equal(s.player.hp, CFG.playerHp, 'kein Schaden während der Rolle');
+  assert.equal(s.player.hp, s.player.maxHp, 'kein Schaden während der Rolle');
 });
 
 test('Spuck-Gegner schießt und trifft; Tod führt zurück ins Dorf', () => {
   const s = arena();
   s.player.hp = 1;
-  const e = enemy(1, 26, 20, 2, 'spitter');
-  e.shootT = 0; e.aggro = true;
+  const e = enemy(1, 26, 20, 20, 'spuckpflanze');
+  e.shootT = 0; e.aggro = true; e.dmg = 20;
   s.enemies.push(e);
   for (let i = 0; i < 180 && !s.player.dead; i++) step(s, idle, DT);
   assert.equal(s.player.dead, true);
@@ -164,7 +169,7 @@ test('Gegner finden den Weg durch Gänge zum Spieler', () => {
   const s = createState(9, {}, 'dungeon', 3);
   const w = s.world;
   const last = w.rooms[w.rooms.length - 1];
-  const e = s.enemies.find((x) => x.room === w.rooms.length - 1 && x.kind === 'root');
+  const e = s.enemies.find((x) => x.room === w.rooms.length - 1 && x.kind === 'wurzling');
   assert.ok(e);
   s.enemies = [e];
   e.aggro = true;
@@ -200,11 +205,146 @@ test('Bot kämpft 3 Minuten im Dungeon ohne ungültige Werte', () => {
       const d = Math.hypot(e.x - p.x, e.z - p.z);
       if (d < bd) { bd = d; best = e; }
     }
-    step(s, { ...idle, ax: best ? best.x - p.x : 0, az: best ? best.z - p.z : 0, atk: !!best && bd < 2.8, heavy: !!best && bd < 2, roll: n++ % 120 === 0, fire: !!best && bd > 3 }, DT);
+    step(s, { ...idle, ax: best ? best.x - p.x : 0, az: best ? best.z - p.z : 0, atk: !!best && bd < 2.8, heavy: !!best && bd < 2, roll: n++ % 120 === 0, a1: !!best && bd > 3, a2: n % 200 === 0, a3: n % 300 === 0, ult: n % 900 === 0, potion: n % 500 === 0 }, DT);
     s.events.length = 0;
     assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.hp));
   }
   assert.ok(s.kills > 0, 'Besiegt: ' + s.kills);
+});
+
+// ---------- Phase 2: Charakter, Items, Fähigkeiten ----------
+test('Erfahrung führt zu Stufenaufstieg mit Attributpunkten, Heilung und Ereignis', () => {
+  const s = arena();
+  s.player.hp = 5;
+  s.enemies.push(enemy(1, 22, 20, 1));
+  s.enemies[0].xp = xpNeed(1);
+  step(s, { ...idle, ax: 1, atk: true }, DT);
+  assert.equal(s.char.level, 2);
+  assert.equal(s.char.points, 3);
+  assert.equal(s.player.hp, s.player.maxHp);
+  assert.ok(s.events.some((e) => e.type === 'levelup'));
+  assert.equal(s.stats.maxHp, 46);
+});
+
+test('Wachstum nimmt stetig zu (0.65 bis 2.4), Stufe 50 ist Maximum', () => {
+  const c = newChar();
+  let last = growthFactor(c);
+  assert.ok(Math.abs(last - 0.65) < 1e-9);
+  for (let l = 2; l <= MAX_LEVEL; l++) { c.level = l; const g = growthFactor(c); assert.ok(g > last); last = g; }
+  assert.ok(Math.abs(last - 2.4) < 1e-9);
+  c.xp = 0; assert.equal(addXp(c, 1e9), 0, 'kein Aufstieg über Maximum');
+  assert.equal(c.level, MAX_LEVEL);
+});
+
+test('Hitbox bleibt konstant, Schleim wird mit Größe langsamer', () => {
+  const a = newChar(); const b = newChar(); b.level = 50;
+  assert.ok(derive(b).speedMult < derive(a).speedMult);
+  assert.equal(CFG.playerR, 0.7);
+});
+
+test('Items: Generierung gültig, Seltenheit skaliert, Legendäre haben Effekt', () => {
+  const rng = mulberry32(7);
+  const count = [0, 0, 0, 0, 0];
+  for (let i = 0; i < 2000; i++) { const it = genItem(rng, 10); count[it.r]++; assert.ok(it.name && Object.keys(it.stats).length > 0); if (it.r === 4) assert.ok(it.leg); }
+  assert.ok(count[0] > count[1] && count[1] > count[2] && count[2] > count[3] && count[3] > count[4] && count[4] > 0, JSON.stringify(count));
+  const hi = genItem(mulberry32(1), 30, { minR: 3, slot: 'helm' });
+  const lo = genItem(mulberry32(1), 3, { minR: 3, slot: 'helm' });
+  assert.ok(Object.values(hi.stats)[0] > Object.values(lo.stats)[0]);
+});
+
+test('Ausrüsten ändert Werte, Attribute wirken', () => {
+  const c = newChar();
+  const before = derive(c);
+  c.inv.push({ ...genItem(mulberry32(3), 20, { minR: 2, slot: 'brust' }), id: 'x1' });
+  equipItem(c, 'x1');
+  assert.ok(derive(c).armor > before.armor);
+  c.points = 2;
+  spendPoint(c, 'vit'); spendPoint(c, 'str');
+  assert.ok(derive(c).maxHp > before.maxHp && derive(c).meleeDmg > before.meleeDmg);
+  assert.equal(spendPoint(c, 'str'), false);
+});
+
+test('Gespeicherte Daten werden bereinigt (kein beliebiges Level, Gold, Items)', () => {
+  const c = sanitize({ level: 999, gold: 1e12, points: 9999, attrs: { str: 1e6 }, potions: 1e9, inv: [{ id: 'a', slot: 'weapon', base: 'nix', r: 9, stats: {}, name: 'x' }, null, 5], equip: { helm: { id: 'h', slot: 'ring', r: 1, stats: {}, name: 'falsch' } }, abil: { equipped: ['inferno', 'gibtsnicht'] } });
+  assert.equal(c.level, MAX_LEVEL);
+  assert.ok(c.gold <= 9999999 && c.potions <= 99 && c.attrs.str <= 200);
+  assert.equal(c.inv.length, 0);
+  assert.equal(c.equip.helm, undefined);
+  assert.ok(c.points + c.attrs.str + c.attrs.vit + c.attrs.agi + c.attrs.mag <= 49 * 3);
+  assert.ok(c.abil.equipped.every((a) => a === null || ABIL[a]));
+  assert.deepEqual(sanitize(null).level, 1);
+});
+
+test('Waffenarten: Bogen/Stab schießen, Hammer trifft hart', () => {
+  const s = arena();
+  s.char.equip.weapon = { ...s.char.equip.weapon, base: 'bogen', name: 'Bogen' };
+  refreshStats(s);
+  s.enemies.push(enemy(1, 27, 20));
+  step(s, { ...idle, ax: 1, atk: true }, DT);
+  assert.equal(s.shots.length, 1);
+  for (let i = 0; i < 60; i++) step(s, idle, DT);
+  assert.ok(s.enemies[0].hp < 30);
+  const h = arena();
+  h.char.equip.weapon = { ...h.char.equip.weapon, base: 'hammer' };
+  refreshStats(h);
+  h.enemies.push(enemy(1, 22, 20));
+  step(h, { ...idle, ax: 1, atk: true }, DT);
+  assert.equal(h.enemies[0].hp, 30 - Math.round(h.stats.meleeDmg * 2.4));
+});
+
+test('Feuerball setzt in Brand; Feuerspur und Explosion schaden; Heilgel/Trank heilen', () => {
+  const s = arena();
+  s.enemies.push(enemy(1, 24, 20, 200));
+  step(s, { ...idle, ax: 1, a1: true }, DT);
+  for (let i = 0; i < 60; i++) step(s, idle, DT);
+  assert.ok(s.enemies[0].burn, 'Brennt');
+  const hp1 = s.enemies[0].hp;
+  for (let i = 0; i < 90; i++) step(s, idle, DT);
+  assert.ok(s.enemies[0].hp < hp1, 'Brandschaden');
+  const t = arena();
+  t.char.level = 10; refreshStats(t); t.char.abil.equipped = ['feuerspur', 'heilgel', 'flammenexplosion'];
+  t.enemies.push(enemy(1, 20, 21, 500));
+  step(t, { ...idle, a1: true, a3: true }, DT);
+  assert.ok(t.player.trail);
+  const hp0 = t.enemies[0].hp;
+  assert.ok(hp0 < 500, 'Flammenexplosion trifft');
+  for (let i = 0; i < 120; i++) step(t, { ...idle, mz: 0.2 }, DT);
+  assert.ok(t.zones.length > 0);
+  t.player.hp = 10; t.player.cd.pot = 0;
+  step(t, { ...idle, a2: true }, DT);
+  assert.ok(t.player.hp > 10, 'Heilgel');
+  const p0 = t.player.hp = 10;
+  step(t, { ...idle, potion: true }, DT);
+  assert.ok(t.player.hp > p0 && t.char.potions === 1, 'Trank');
+});
+
+test('Gegner lassen Gegenstände fallen, die ins Inventar wandern', () => {
+  const s = arena();
+  s.rng = () => 0.01; // erzwingt Drop
+  s.enemies.push(enemy(1, 22, 20, 1));
+  step(s, { ...idle, ax: 1, atk: true }, DT);
+  assert.equal(s.drops.length, 1);
+  s.player.x = s.drops[0].x; s.player.z = s.drops[0].z;
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  assert.equal(s.drops.length, 0);
+  assert.equal(s.char.inv.length, 1);
+});
+
+test('Legendäre Effekte: Echostab verkürzt Abklingzeit, Schutzgeist gibt Schild', () => {
+  const s = arena();
+  s.char.inv.push({ ...genItem(mulberry32(1), 10), id: 'e1', slot: 'weapon', base: 'stab', leg: 'echo', r: 4, stats: { atk: 5 }, name: 'Echostab' });
+  equipItem(s.char, 'e1'); refreshStats(s);
+  s.player.cd.heavy = 5;
+  s.enemies.push(enemy(1, 22, 20, 1));
+  step(s, { ...idle, ax: 1, atk: true }, DT);
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  assert.ok(s.player.cd.heavy < 4.2);
+  const g = arena();
+  g.char.inv.push({ id: 'r1', slot: 'ring', r: 4, ilvl: 5, up: 0, stats: { armor: 5 }, leg: 'schutzgeist', name: 'Schutzgeist-Ring' });
+  equipItem(g.char, 'r1'); refreshStats(g);
+  step(g, { ...idle, mx: 1, roll: true }, DT);
+  assert.ok(g.player.shield > 0);
+  void RARITY;
 });
 
 console.log(`\n${ok} Tests bestanden`);
