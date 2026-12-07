@@ -4,6 +4,7 @@ import { ABIL, ENEMIES } from './game/data.js';
 const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
 import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
 import { createUI } from './ui.js';
+import { ensureQuests, questProgress } from './game/town.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
 import { createRenderer } from './game/render.js';
@@ -26,8 +27,10 @@ const input = createInput($('game'), slots);
 
 let run = 0;
 let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
-const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); });
+const dayNow = () => Math.floor((forced !== null ? forced * 3600000 : Date.now()) / 86400000);
+const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id) => enter('dungeon', id) });
 let user = null;
+ensureQuests(state.char, dayNow());
 renderer.setTheme(state);
 
 let toastTimer = 0;
@@ -51,11 +54,12 @@ function buildLabels() {
     return { el, n };
   });
 }
-function enter(mode) {
+function enter(mode, themeId = null) {
   saveLocal(state.char);
   const carry = { char: state.char, kills: state.kills, hp: state.player.hp };
   if (mode === 'dungeon') run++;
-  state = createState(currentHour(), carry, mode, run);
+  state = createState(currentHour(), carry, mode, run, themeId);
+  ensureQuests(state.char, dayNow());
   renderer.setTheme(state);
   buildLabels();
   toast(mode === 'village' ? 'Dorf auf der Himmelsinsel' : state.theme.name);
@@ -133,13 +137,14 @@ function frame(now) {
   if (remoteT > 45) { remoteT = 0; saveRemote(user, state.char); }
 
   for (const ev of state.events) {
-    if (ev.type === 'talk') toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000);
-    else if (ev.type === 'cleared') toast(`Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000);
+    if (ev.type === 'talk') { if (!ui.openNpc(ev.id, `${ev.name}: ${ev.text}`)) toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000); }
+    else if (ev.type === 'kill') questProgress(state.char, 'kill');
+    else if (ev.type === 'cleared') { questProgress(state.char, 'clear'); toast(`Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000); }
     else if (ev.type === 'dmg') dmgNumber(ev);
     else if (ev.type === 'xp') dmgNumber({ x: ev.x, z: ev.z, v: ev.v, xp: true });
     else if (ev.type === 'levelup') { toast(`Stufe ${ev.level}! Du bist gewachsen. 3 Attributpunkte (I)`, 4500); ui.refresh(); saveLocal(state.char); }
     else if (ev.type === 'item') { toast(`Gefunden: ${ev.item.name}`, 2500); ui.refresh(); }
-    else if (ev.type === 'chest') toast(ev.kind === 'boss' ? 'Schatz des Bosses!' : 'Truhe geöffnet!', 2500);
+    else if (ev.type === 'chest') { questProgress(state.char, 'chest'); toast(ev.kind === 'boss' ? 'Schatz des Bosses!' : 'Truhe geöffnet!', 2500); }
     else if (ev.type === 'locked') toast('Die Truhe ist verschlossen. Entzünde alle drei Feuerschalen im Raum (22 s Zeit).', 4000);
     else if (ev.type === 'brazier') toast('Feuerschale entzündet', 1500);
     else if (ev.type === 'puzzle') toast('Rätsel gelöst! Die Truhe ist entsperrt.', 3500);
@@ -148,9 +153,10 @@ function frame(now) {
     else if (ev.type === 'phase') toast(`${ev.name}: Phase ${ev.phase}!`, 3000);
     else if (ev.type === 'expose') toast('Schwachpunkt freigelegt – jetzt zuschlagen!', 2200);
     else if (ev.type === 'summon') toast('Der Boss ruft Verstärkung!', 2000);
-    else if (ev.type === 'bossdead') toast(`${ev.name} besiegt!`, 4000);
+    else if (ev.type === 'bossdead') { if (ev.boss === 2) questProgress(state.char, 'boss'); toast(`${ev.name} besiegt!`, 4000); }
     else if (ev.type === 'invfull') toast('Inventar voll!', 2000);
   }
+  if (state.travel === 'dungeon' && state.mode === 'village') { state.travel = null; ui.openPortal(); }
   if (state.travel) { enter(state.travel); requestAnimationFrame(frame); return; }
 
   const p = state.player;

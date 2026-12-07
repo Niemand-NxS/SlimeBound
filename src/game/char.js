@@ -14,6 +14,7 @@ export function newChar(slime = 'rot', name = 'Schleim') {
     inv: [], equip: { weapon: w }, gold: 0, potions: 2,
     abil: { equipped: ['feuerball', null, null], ranks: {} },
     stats: { kills: 0, dungeons: 0, bosses: 0 },
+    quests: { day: -1, list: [] }, village: { fund: 0 }, cosmetics: { owned: [] }, meal: false, shop: { hour: -1, bought: [] },
     updated: 0,
   };
 }
@@ -111,6 +112,16 @@ export function sanitize(raw) {
   for (const [id, r] of Object.entries((raw.abil && raw.abil.ranks) || {})) if (ABIL[id]) c.abil.ranks[id] = clamp(r | 0, 1, 5);
   if (!c.abil.equipped.some(Boolean)) c.abil.equipped[0] = ownedAbilities(c)[0];
   c.stats = { kills: Math.max(0, raw.stats?.kills | 0), dungeons: Math.max(0, raw.stats?.dungeons | 0), bosses: Math.max(0, raw.stats?.bosses | 0) };
+  c.meal = !!raw.meal;
+  c.village = { fund: clamp(Math.floor(+raw.village?.fund || 0), 0, 9999999) };
+  const own = (Array.isArray(raw.cosmetics?.owned) ? raw.cosmetics.owned : []).filter((x) => ['kristall', 'pyramide', 'krone', 'zylinder', 'helm'].includes(x));
+  c.cosmetics = { owned: [...new Set(own)] };
+  if (c.shape !== 'cube' && !c.cosmetics.owned.includes(c.shape)) c.shape = 'cube';
+  if (c.hat && !c.cosmetics.owned.includes(c.hat)) c.hat = null;
+  const sh = raw.shop || {};
+  c.shop = { hour: Math.floor(+sh.hour) || -1, bought: (Array.isArray(sh.bought) ? sh.bought : []).map((x) => x | 0).filter((x) => x >= 0 && x < 20) };
+  const qs = raw.quests || {};
+  c.quests = { day: Math.floor(+qs.day) || -1, list: (Array.isArray(qs.list) ? qs.list : []).slice(0, 3).filter((q) => q && ['kill', 'chest', 'clear', 'boss'].includes(q.t)).map((q) => ({ t: q.t, need: clamp(q.need | 0, 1, 60), have: clamp(q.have | 0, 0, 60), claimed: !!q.claimed, gold: clamp(q.gold | 0, 0, 5000), xp: clamp(q.xp | 0, 0, 3000), potions: clamp(q.potions | 0, 0, 3) })) };
   c.updated = +raw.updated || 0;
   return c;
 }

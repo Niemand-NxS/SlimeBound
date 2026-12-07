@@ -63,3 +63,19 @@ Neu:
 - **Mini-Boss (Wurzelwächter)** und **Endboss (Der Alte Wurzelkönig)** mit Telegraph-Angriffen (Kreis, Linie, Dornenring), drei Phasen, Verstärkung ab Phase 2 und **freigelegtem Schwachpunkt** (doppelter Schaden) nach jedem großen Aufschlag. Der Dungeon gilt erst nach dem Endboss als gesäubert; der Boss lässt eine Schatztruhe mit mindestens seltener Beute (40 % Chance auf Legendäres) zurück. Boss-Leiste oben.
 Getestet: `npm test` (32 Tests, u. a. 40 zufällige Dungeons haben alle Inhalte, Geheimraum erst nach dem Aufbrechen erreichbar, Rätsel und Zeitlimit, Fallenphasen, Telegraph weicht aus/trifft, Schwachpunkt, Phasen, Boss-Tod und -Truhe), Build, Headless-Screenshots (Boss, Rätselraum, Fallen).
 Bekannt: Bosse und Mini-Bosse sehen in allen Gebieten gleich aus und heißen Wurzelwächter/Wurzelkönig; gebietsspezifische Bosse folgen in Phase 6. Der Schleim kann hinter hohen Wänden verdeckt sein. Kein Sound.
+
+### Phase 4 – Dorf mit Funktion
+Neu (alle Dorf-NPCs öffnen mit E ein Menü, das Portal öffnet die Gebietswahl):
+- **Händler**: Heiltränke, stündlich wechselndes Sortiment (pro Stunde stabil, jeder Artikel nur einmal kaufbar), Verkaufen, Kosmetik.
+- **Schmiede**: Gegenstände verbessern (+8 % Werte je Stufe, Maximum wächst mit der Dorfstufe).
+- **Magierturm**: Fähigkeiten auf Rang 1–5 verbessern (+25 % Schaden/Heilung je Rang).
+- **Abenteurergilde**: 3 Tagesaufträge (Gegner, Truhen, Dungeon säubern, Endboss), Belohnungen abholen; **Dorfentwicklung** durch Gold-Spenden (5 Stufen: größeres Sortiment, mehr Schmiede-Stufen, günstigere Tränke).
+- **Taverne**: Mahlzeit (+15 % Erfahrung/Gold im nächsten Dungeon), Statistik.
+- **Portalplatz**: Gebietsauswahl nach Spielerstufe (Wald 1, Kristall 5, Glut 10, Tempel 15, Schatten 20); das Stundengebiet gibt +25 %.
+- **Kosmetik**: Formen (Kristall, Pyramide) und Hüte (Krone, Zylinder, Eisenhelm); Hitbox bleibt gleich.
+Getestet: `npm test` (39 Tests, u. a. Kauf-/Verkaufslogik, Sortiment, Schmiede-Grenzen, Ränge, Auftragsfortschritt/Auszahlung nur einmal, Spenden, Mahlzeit, Kosmetik-Besitz, Bereinigung, Gebietswahl), Build, Headless-Screenshots von Händler, Gilde und Hut/Form.
+Bekannt / ehrlich:
+- **Dorfentwicklung und Aufträge sind pro Spielstand**, noch nicht gemeinsam für alle Spieler. Eine gemeinsame Dorfkasse braucht den Server-Teil (Phase 5/Cloud Functions).
+- Tagesaufträge richten sich nach dem Gerätedatum; ohne Server lässt sich das nicht fälschungssicher machen.
+- Kosmetik und Schmiede-Werte sind clientseitig und damit manipulierbar, solange es keine serverseitige Prüfung gibt.
+- Die Wache Gorm hat weiterhin nur Sprüche. Die Firestore-Regeln begrenzen nur Level und Gold, nicht die neuen Felder.

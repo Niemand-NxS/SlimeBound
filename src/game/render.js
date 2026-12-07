@@ -77,6 +77,29 @@ export function createRenderer(parent) {
   core.position.y = -0.05;
   core.castShadow = true;
   pivot.add(core);
+  // Kosmetik: Hut als Voxel-Gruppe auf dem Schleim
+  const hatG = new THREE.Group();
+  hatG.position.y = BH / 2 - 0.02;
+  pivot.add(hatG);
+  let hatKey = null;
+  function setHat(h) {
+    if (h === hatKey) return;
+    hatKey = h;
+    hatG.clear();
+    if (h === 'krone') {
+      part(hatG, 0.9, 0.14, 0.9, 0xf2b81a, 0, 0.07, 0);
+      for (const [x, z] of [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38], [0, 0]]) part(hatG, 0.14, 0.26, 0.14, 0xf2b81a, x, 0.27, z);
+      part(hatG, 0.12, 0.12, 0.1, 0xd82a3a, 0, 0.1, 0.46);
+    } else if (h === 'zylinder') {
+      part(hatG, 1.0, 0.07, 1.0, 0x2a2a30, 0, 0.04, 0);
+      part(hatG, 0.62, 0.55, 0.62, 0x34343c, 0, 0.32, 0);
+      part(hatG, 0.64, 0.1, 0.64, 0xc0302a, 0, 0.14, 0);
+    } else if (h === 'helm') {
+      part(hatG, 0.95, 0.3, 0.95, 0x9aa0aa, 0, 0.15, 0);
+      part(hatG, 0.2, 0.3, 0.2, 0xc8ced8, 0, 0.42, 0);
+      part(hatG, 0.96, 0.08, 0.96, 0x6a707a, 0, 0.04, 0);
+    }
+  }
   const faceZ = BW / 2 + 0.03;
   const eyes = [];
   for (const sx of [-1, 1]) {
@@ -540,13 +563,17 @@ export function createRenderer(parent) {
 
     // Gel-Hülle wabbelt (Eckpunkte schwingen), obere Hälfte hinkt der Bewegung nach; Kern bleibt starr
     // Kein Nachziehen der oberen Hälfte mehr: die Form bleibt auch bei hohem Tempo ein Würfel.
+    const shape = state.char && state.char.shape;
+    setHat(state.char && state.char.hat);
     const amp = 0.028 * (1 + Math.min(speed, 8) * 0.12);
     const arr = shellGeo.attributes.position.array;
     for (let i = 0; i < arr.length; i += 3) {
       const bx = basePos[i], by = basePos[i + 1], bz = basePos[i + 2];
-      arr[i] = bx + Math.sin(t * 7 + by * 6 + bz * 4) * amp;
+      const lean = (by + BH / 2) / BH;
+      const f = shape === 'pyramide' ? 1 - 0.6 * lean : shape === 'kristall' ? 1 - 0.5 * Math.abs(2 * lean - 1) : 1;
+      arr[i] = bx * f + Math.sin(t * 7 + by * 6 + bz * 4) * amp;
       arr[i + 1] = by + Math.sin(t * 8 + bx * 5 + bz * 3) * amp * 0.6;
-      arr[i + 2] = bz + Math.sin(t * 7.5 + bx * 4 + by * 5) * amp;
+      arr[i + 2] = bz * f + Math.sin(t * 7.5 + bx * 4 + by * 5) * amp;
     }
     shellGeo.attributes.position.needsUpdate = true;
     core.rotation.y = t * 0.9;

@@ -6,6 +6,7 @@ import { themeForHour, VILLAGE } from './theme.js';
 import { T, generateVillage, generateDungeon, solidCell, isSolid, los, flowField, bestStep, flowAt } from './world.js';
 import { ABIL, ENEMIES, enemyScale, MAX_INV } from './data.js';
 import { genItem } from './items.js';
+import { themeById } from './town.js';
 import { newChar, derive, addXp, rankOf, ultOf } from './char.js';
 
 export const CFG = {
@@ -44,10 +45,14 @@ export function refreshStats(s) {
 export const abilCd = (s, id) => ABIL[id].cd * s.stats.cdMult;
 
 // mode: 'village' (sicher, nur NPCs) oder 'dungeon' (Räume, Gänge, Gegner)
-export function createState(hour, carry = {}, mode = 'village', salt = 0) {
+export function createState(hour, carry = {}, mode = 'village', salt = 0, themeId = null) {
   const rng = mulberry32((((hour * 2654435761) ^ 0x9e3779b9) ^ Math.imul(salt, 40503)) >>> 0);
   const world = mode === 'village' ? generateVillage(mulberry32(12345)) : generateDungeon(rng);
   const char = carry.char || newChar();
+  // Stundengebiet gibt +25 %, Mahlzeit aus der Taverne +15 % auf Erfahrung und Gold (gilt für diesen Durchlauf)
+  const hourly = !themeId || themeId === themeForHour(hour).id;
+  let bonus = mode === 'dungeon' && hourly ? 1.25 : 1;
+  if (mode === 'dungeon' && char.meal) { bonus *= 1.15; char.meal = false; }
   const stats = derive(char);
   const player = newPlayer(world, stats);
   if (mode === 'dungeon' && carry.hp) player.hp = Math.max(1, Math.min(carry.hp, player.maxHp));
@@ -64,7 +69,8 @@ export function createState(hour, carry = {}, mode = 'village', salt = 0) {
   if (world.bossSpawn) enemies.push(mk('wurzelkoenig', world.bossSpawn, 1));
   return {
     mode, hour, salt, rng, world, char, stats,
-    theme: mode === 'village' ? VILLAGE : themeForHour(hour),
+    theme: mode === 'village' ? VILLAGE : (themeById(themeId) || themeForHour(hour)),
+    bonus,
     time: 0, kills: carry.kills || 0, elvl,
     player, enemies, shots: [], eshots: [], loot: [], drops: [], zones: [], tele: [], events: [],
     chests: (world.chests || []).map((c) => ({ ...c, open: false, locked: c.kind === 'locked' })),
@@ -347,10 +353,11 @@ function killReward(s, e) {
   const c = s.char;
   s.kills++;
   c.stats.kills++;
-  const lv = addXp(c, e.xp);
+  const xpGain = Math.round(e.xp * s.bonus);
+  const lv = addXp(c, xpGain);
   const goldN = e.gold + (s.rng() < 0.4 ? 1 : 0);
   for (let i = 0; i < goldN; i++) {
-    s.loot.push({ id: nid(), x: e.x + (s.rng() - 0.5) * 0.8, z: e.z + (s.rng() - 0.5) * 0.8, value: 1 + Math.floor(e.lvl / 3), age: 0 });
+    s.loot.push({ id: nid(), x: e.x + (s.rng() - 0.5) * 0.8, z: e.z + (s.rng() - 0.5) * 0.8, value: Math.max(1, Math.round((1 + Math.floor(e.lvl / 3)) * s.bonus)), age: 0 });
   }
   if (s.rng() < 0.2 + (e.room > 3 ? 0.08 : 0)) {
     s.drops.push({ id: nid(), x: e.x, z: e.z, item: genItem(s.rng, e.lvl), age: 0 });
@@ -361,7 +368,7 @@ function killReward(s, e) {
     s.events.push({ type: 'bossdead', boss: e.boss, name: ENEMIES[e.kind].name, x: e.x, z: e.z });
   }
   s.events.push({ type: 'kill', x: e.x, z: e.z });
-  s.events.push({ type: 'xp', x: e.x, z: e.z, v: e.xp });
+  s.events.push({ type: 'xp', x: e.x, z: e.z, v: xpGain });
   if (s.stats.leg.has('echo')) {
     const cd = s.player.cd;
     cd.heavy = Math.max(0, cd.heavy - 1); cd.ult = Math.max(0, cd.ult - 1);
@@ -715,7 +722,7 @@ export function step(s, inp, dt) {
   s.enemies = alive;
   if (s.mode === 'dungeon' && !s.cleared && s.totalEnemies > 0 && s.enemies.length === 0) {
     s.cleared = true;
-    s.char.gold += 5 * s.elvl;
+    s.char.gold += Math.round(5 * s.elvl * s.bonus);
     s.char.stats.dungeons++;
     s.events.push({ type: 'cleared' });
   }

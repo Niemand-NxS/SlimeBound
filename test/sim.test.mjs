@@ -503,4 +503,115 @@ test('Dungeon wird erst nach dem Endboss als gesäubert gewertet', () => {
   assert.equal(s.cleared, true);
 });
 
+// ---------- Phase 4: Dorf ----------
+import * as town from '../src/game/town.js';
+
+test('Händler: Trank und Gegenstände kaufen, Sortiment pro Stunde stabil, nicht doppelt kaufbar', () => {
+  const c = newChar();
+  c.gold = 1000;
+  assert.equal(town.buyPotion(c), true);
+  assert.equal(c.potions, 3);
+  const a = town.genShop(5, 10, 0); const b = town.genShop(5, 10, 0);
+  assert.deepEqual(a.map((x) => [x.name, x.price]), b.map((x) => [x.name, x.price]));
+  assert.notDeepEqual(a.map((x) => x.name), town.genShop(6, 10, 0).map((x) => x.name));
+  assert.equal(town.genShop(5, 10, 2).length, 8);
+  assert.equal(town.buyItem(c, a, 5, 0), true);
+  assert.equal(town.buyItem(c, a, 5, 0), false, 'schon verkauft');
+  assert.equal(c.inv.length, 1);
+  assert.equal(c.gold, 1000 - 20 - a[0].price);
+  c.gold = 0;
+  assert.equal(town.buyItem(c, a, 5, 1), false, 'zu wenig Gold');
+  assert.equal(town.buyPotion(c), false);
+});
+
+test('Schmiede: Verbessern kostet Gold, wirkt auf Werte, begrenzt durch Dorfstufe', () => {
+  const c = newChar();
+  c.gold = 1e6;
+  const before = derive(c).meleeDmg;
+  assert.equal(town.upgradeItem(c, 'weapon'), true);
+  assert.ok(derive(c).meleeDmg > before);
+  for (let i = 0; i < 10; i++) town.upgradeItem(c, 'weapon');
+  assert.equal(c.equip.weapon.up, 3, 'max +3 im kleinen Dorf');
+  c.village.fund = 600;
+  assert.equal(town.vLevel(c), 2);
+  assert.equal(town.upgradeItem(c, 'weapon'), true);
+  assert.equal(c.equip.weapon.up, 4);
+  assert.equal(town.upgradeItem(c, 'helm'), false, 'leerer Platz');
+});
+
+test('Magierturm: Rang erhöht Fähigkeitsschaden, höchstens Rang 5', () => {
+  const c = newChar();
+  c.gold = 1e6;
+  for (let i = 0; i < 8; i++) town.rankUp(c, 'feuerball');
+  assert.equal(c.abil.ranks.feuerball, 5);
+  assert.equal(town.rankUp(c, 'flammenexplosion'), false, 'noch nicht freigeschaltet');
+  const s = arena();
+  s.enemies.push(enemy(1, 24, 20, 500));
+  const base = arena();
+  base.enemies.push(enemy(1, 24, 20, 500));
+  s.char.abil.ranks.feuerball = 5;
+  for (const x of [s, base]) { step(x, { ...idle, ax: 1, a1: true }, DT); for (let i = 0; i < 40; i++) step(x, idle, DT); }
+  assert.ok(500 - s.enemies[0].hp > 500 - base.enemies[0].hp);
+});
+
+test('Gilde: Tagesaufträge sind pro Tag stabil, zählen Fortschritt und zahlen einmal aus', () => {
+  const c = newChar();
+  town.ensureQuests(c, 100);
+  assert.equal(c.quests.list.length, 3);
+  assert.deepEqual(town.genQuests(100, 1).map((q) => q.t), c.quests.list.map((q) => q.t));
+  const q = c.quests.list[0];
+  assert.equal(town.claimQuest(c, 0), null, 'noch nicht fertig');
+  town.questProgress(c, q.t, 999);
+  assert.equal(q.have, q.need);
+  const g = c.gold;
+  assert.ok(town.claimQuest(c, 0));
+  assert.equal(c.gold, g + q.gold);
+  assert.equal(town.claimQuest(c, 0), null, 'nur einmal');
+  c.quests.list[1].have = 3; town.ensureQuests(c, 100);
+  assert.equal(c.quests.list[1].have, 3, 'gleicher Tag bleibt');
+  town.ensureQuests(c, 101);
+  assert.equal(c.quests.list[1].have, 0, 'neuer Tag, neue Aufträge');
+});
+
+test('Dorfentwicklung: Spenden erhöhen die Stufe; Taverne-Mahlzeit gibt Bonus im nächsten Dungeon', () => {
+  const c = newChar();
+  c.gold = 700;
+  assert.equal(town.donate(c, 200), 'levelup');
+  assert.equal(town.vLevel(c), 1);
+  assert.equal(town.donate(c, 5000), false);
+  assert.ok(town.potionPrice(c) < 20);
+  assert.equal(town.buyMeal(c), true);
+  assert.equal(town.buyMeal(c), false);
+  const s = createState(0, { char: c }, 'dungeon', 1);
+  assert.ok(Math.abs(s.bonus - 1.25 * 1.15) < 1e-9);
+  assert.equal(c.meal, false, 'verbraucht');
+  const v = createState(0, { char: c }, 'dungeon', 2, 'kristall');
+  assert.equal(v.bonus, 1, 'anderes Gebiet als Stundengebiet: kein Bonus');
+});
+
+test('Kosmetik: nur gekaufte Dinge anlegbar; Speicherdaten werden bereinigt', () => {
+  const c = newChar();
+  c.gold = 1000;
+  assert.equal(town.wearCosmetic(c, 'krone'), false);
+  assert.equal(town.buyCosmetic(c, 'krone'), true);
+  assert.equal(town.wearCosmetic(c, 'krone'), true);
+  assert.equal(c.hat, 'krone');
+  const d = sanitize({ ...c, shape: 'pyramide', hat: 'zylinder', cosmetics: { owned: ['krone', 'unsinn'] }, village: { fund: -5 }, quests: { day: 3, list: [{ t: 'kill', need: 9999, have: 9999, gold: 1e9, xp: 1e9 }] } });
+  assert.equal(d.shape, 'cube', 'nicht besessen');
+  assert.equal(d.hat, null);
+  assert.deepEqual(d.cosmetics.owned, ['krone']);
+  assert.equal(d.village.fund, 0);
+  assert.ok(d.quests.list[0].gold <= 5000 && d.quests.list[0].need <= 60);
+});
+
+test('Portalauswahl: Gebiete nach Stufe freigeschaltet, Dungeon nutzt gewähltes Gebiet', () => {
+  const c = newChar();
+  assert.equal(town.areaOpen(c, 'wald'), true);
+  assert.equal(town.areaOpen(c, 'glut'), false);
+  c.level = 10;
+  assert.equal(town.areaOpen(c, 'glut'), true);
+  const s = createState(0, { char: c }, 'dungeon', 1, 'glut');
+  assert.equal(s.theme.id, 'glut');
+});
+
 console.log(`\n${ok} Tests bestanden`);
