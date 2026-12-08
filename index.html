@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="de">
   <head>
+    <meta property="og:title" content="MUCORIA">
+    <meta property="og:description" content="Schleim-Dungeon-Abenteuer im Voxel-Look für 1–4 Spieler">
+    <meta property="og:image" content="thumbnail.png">
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>MUCORIA</title>
@@ -67,6 +70,7 @@
       #death { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20, 14, 10, .6); pointer-events: none; }
       #death .box { padding: 22px 40px; text-align: center; font-size: 32px; text-transform: uppercase; letter-spacing: .08em; }
       #death small { display: block; font-size: 13px; font-weight: 600; opacity: .8; margin-top: 10px; letter-spacing: .04em; text-transform: none; }
+      body.menu #hud, body.menu #abilities, body.menu #pausebtn, body.menu #toast { visibility: hidden; }
       #hud, #abilities, #bossbar, #toast, #hint, #death, #labels, #dmg { z-index: 2; }
       #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity .6s; background: radial-gradient(ellipse 70% 65% at 50% 50%, rgba(0,0,0,0) 35%, rgba(4,2,2,.55) 70%, rgba(2,1,1,.92) 100%); }
       #pausebtn { position: fixed; top: 16px; right: 16px; z-index: 5; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }

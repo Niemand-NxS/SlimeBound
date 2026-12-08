@@ -124,3 +124,9 @@ Nicht getestet / ehrlich:
 - **Vignette** nur in Dungeons (geschlossener Raum), im Dorf aus.
 - HUD oben links nur noch Name/Stufe, Leben, Erfahrung. Gold, Besiegte, Gegner übrig, Gebiet und Verbindungsstatus stehen im Menü. Gold/Inventar weiterhin im Held-Menü (I).
 - Hinweis: Im Mehrspielermodus pausiert das Menü nur lokal, die Welt läuft für Mitspieler weiter. `?menu=off` überspringt den Startbildschirm (für Tests).
+
+## Menü, Portale, Hauptinsel (Update)
+- Neues Hauptmenü mit freigestelltem Logo über der Spielwelt; HUD und Tasten sind im Menü ausgeblendet. Die Vignette liegt unter HUD und Tasten.
+- **Portale** lösen beim Hineinlaufen sofort aus (E geht weiter). Nach dem Ankommen ist ein Portal gesperrt, bis man es verlassen hat.
+- **Hauptinsel**: Das Dorf-Netzwerk nimmt bis zu 24 Spieler auf (Dungeons weiterhin 4). Bei vielen Spielern steigt der Datenverkehr im RTDB-Raum; nicht unter Last getestet.
+- Screenshots: `docs/screenshots/`, Thumbnail: `docs/thumbnail.png` (auch als `og:image`).

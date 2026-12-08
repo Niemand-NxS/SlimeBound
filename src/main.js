@@ -42,6 +42,7 @@ function applySettings() {
 }
 function showMenu(v, started = true) {
   menuOpen = v;
+  document.body.classList.toggle('menu', v);
   $('start').style.display = v ? 'flex' : 'none';
   if (!v) return;
   $('startmain').hidden = false; $('startsettings').hidden = true; $('startcontrols').hidden = true;
