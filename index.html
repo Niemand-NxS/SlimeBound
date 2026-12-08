@@ -67,19 +67,23 @@
       #death { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20, 14, 10, .6); pointer-events: none; }
       #death .box { padding: 22px 40px; text-align: center; font-size: 32px; text-transform: uppercase; letter-spacing: .08em; }
       #death small { display: block; font-size: 13px; font-weight: 600; opacity: .8; margin-top: 10px; letter-spacing: .04em; text-transform: none; }
-      #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity .6s; background: radial-gradient(ellipse 70% 65% at 50% 50%, rgba(0,0,0,0) 35%, rgba(4,2,2,.55) 70%, rgba(2,1,1,.92) 100%); }
+      #hud, #abilities, #bossbar, #toast, #hint, #death, #labels, #dmg { z-index: 2; }
+      #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity .6s; background: radial-gradient(ellipse 70% 65% at 50% 50%, rgba(0,0,0,0) 35%, rgba(4,2,2,.55) 70%, rgba(2,1,1,.92) 100%); }
       #pausebtn { position: fixed; top: 16px; right: 16px; z-index: 5; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
-      #start { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 40%, rgba(60,40,28,.82), rgba(12,8,6,.96)); }
-      #startbox { padding: 28px 40px; min-width: min(380px, 88vw); text-align: center; }
-      #startbox h1 { margin: 0; font-size: 46px; letter-spacing: .18em; color: var(--accent); text-shadow: 3px 3px 0 #000; }
-      #startbox .sub { opacity: .7; margin-bottom: 18px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
-      #startbox button { display: block; width: 100%; margin: 8px 0; padding: 11px; font: inherit; font-size: 16px; color: var(--text); background: #2a1f17; border: 3px solid var(--edge); cursor: pointer; }
-      #startbox button.big { font-size: 20px; background: var(--accent); color: #1a0e08; font-weight: 700; }
-      #startbox button:hover { filter: brightness(1.15); }
-      #startbox label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 14px; text-align: left; }
-      #startbox select { font: inherit; color: var(--text); background: #1e1710; border: 3px solid var(--edge); padding: 4px; }
-      #startbox p { font-size: 13px; line-height: 1.6; text-align: left; }
-      #info { margin-top: 16px; padding-top: 10px; border-top: 2px solid rgba(255,255,255,.12); font-size: 13px; }
+      #start { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(14,9,6,.35) 0%, rgba(8,5,3,.78) 70%, rgba(4,2,2,.92) 100%); overflow-y: auto; }
+      #startbox { display: flex; flex-direction: column; align-items: center; width: min(420px, 90vw); padding: 24px 0; }
+      #logo { width: min(560px, 88vw); height: auto; margin-bottom: 4px; filter: drop-shadow(0 6px 0 rgba(0,0,0,.55)); animation: bob 4s ease-in-out infinite; }
+      @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      #startbox .sub { opacity: .75; margin-bottom: 22px; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; text-shadow: 2px 2px 0 #000; }
+      #startmain, #startsettings, #startcontrols { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+      #startbox button { position: relative; width: 100%; padding: 13px 16px; font: inherit; font-size: 16px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text); background: linear-gradient(#3a2b1d, #261b11); border: 3px solid var(--edge-dark); box-shadow: inset 0 0 0 3px #6b5638, 0 5px 0 #0c0805; cursor: pointer; transition: transform .08s, filter .12s; }
+      #startbox button:hover { filter: brightness(1.25); transform: translateY(-2px); }
+      #startbox button:active { transform: translateY(3px); box-shadow: inset 0 0 0 3px #6b5638, 0 1px 0 #0c0805; }
+      #startbox button.big { font-size: 21px; padding: 16px; color: #1a0e08; background: linear-gradient(#f2733a, #c94a1c); box-shadow: inset 0 0 0 3px #ffb070, 0 5px 0 #0c0805; text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+      #startbox label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 14px; font-size: 14px; background: rgba(20,14,9,.82); border: 3px solid var(--edge-dark); box-shadow: inset 0 0 0 2px #3d3022; }
+      #startbox select { font: inherit; color: var(--text); background: #1e1710; border: 2px solid #6b5638; padding: 4px 6px; }
+      #startbox p { font-size: 13px; line-height: 1.7; text-align: left; margin: 0; padding: 12px 14px; background: rgba(20,14,9,.82); border: 3px solid var(--edge-dark); box-shadow: inset 0 0 0 2px #3d3022; }
+      #info { margin-top: 22px; text-align: center; font-size: 12px; opacity: .8; text-shadow: 2px 2px 0 #000; line-height: 1.6; }
       [hidden] { display: none !important; }
       #help { display: none; position: fixed; bottom: 12px; left: 16px; max-width: 200px; font-size: 10px; opacity: .6; pointer-events: none; text-shadow: 2px 2px 0 #000; }
 
@@ -133,8 +137,8 @@
     <div id="death"><div class="box">Zerplatscht<small>Enter / Tippen: Aufwachen im Dorf</small></div></div>
     <div id="vignette"></div>
     <button id="pausebtn" class="box" aria-label="Menü">☰ Menü</button>
-    <div id="start"><div class="box" id="startbox">
-      <h1>MUCORIA</h1><div class="sub" id="startsub">Schleim-Dungeon-Abenteuer</div>
+    <div id="start"><div id="startbox">
+      <img id="logo" src="logo.png" alt="MUCORIA"><div class="sub" id="startsub">Schleim-Dungeon-Abenteuer</div>
       <div id="startmain">
         <button data-m="play" class="big">Spielen</button>
         <button data-m="settings">Einstellungen</button>

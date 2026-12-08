@@ -756,4 +756,26 @@ test('Phase 6: neue Waffen und Legendäre funktionieren (Speer, Armbrust, Frostb
   assert.ok(e.slow > 0 || e.hp < 999);
 });
 
+test('Portal: Hineinlaufen teleportiert sofort, am Start nicht, danach erst nach Verlassen wieder', () => {
+  const s = createState(1, {}, 'dungeon', 2, 'wald');
+  const pt = s.world.portals[0];
+  s.player.x = pt.x; s.player.z = pt.z;
+  s.time = 1;
+  for (let i = 0; i < 5; i++) step(s, idle, DT);
+  assert.equal(s.travel, null, 'Start im Portal: gesperrt');
+  s.player.x = pt.x + 5; s.player.z = pt.z; step(s, idle, DT);
+  s.player.x = pt.x; s.player.z = pt.z; step(s, idle, DT);
+  assert.equal(s.travel, 'village');
+  s.travel = null;
+  step(s, idle, DT);
+  assert.equal(s.travel, null, 'bleibt gesperrt, bis man das Portal verlässt');
+});
+test('Portal im Dorf: Hineinlaufen führt zum Dungeon-Portal', () => {
+  const s = createState(1, {}, 'village', 0);
+  const pt = s.world.portals[0];
+  s.player.x = pt.x + 4; s.player.z = pt.z; step(s, idle, DT);
+  s.time = 1; s.player.x = pt.x; s.player.z = pt.z; step(s, idle, DT);
+  assert.equal(s.travel, 'dungeon');
+});
+
 console.log(`\n${ok} Tests bestanden`);

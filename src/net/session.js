@@ -6,7 +6,8 @@ import { Predictor } from './reconcile.js';
 import { netDamage, netBurn, killReward, hurtPlayer, CFG } from '../game/sim.js';
 import { solidCell } from '../game/world.js';
 
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 4; // Dungeon
+export const MAX_VILLAGE = 24; // Hauptinsel: alle Spieler treffen sich hier
 const SEND_HZ = 15;
 const WORLD_HZ = 10;
 const FULL_EVERY = 2;
@@ -62,7 +63,7 @@ export class Session {
       if (!st || id === this.uid) continue;
       let p = this.peers.get(id);
       if (!p) {
-        if (this.peers.size >= MAX_PLAYERS - 1) { if (this.clock() - this.joinedAt < 3) this.full = true; continue; }
+        if (this.peers.size >= (this.room === 'village' ? MAX_VILLAGE : MAX_PLAYERS) - 1) { if (this.clock() - this.joinedAt < 3) this.full = true; continue; }
         p = { id, buf: new InterpBuffer({ delay: 0.1 }), offs: [], recv: now, meta: {}, good: null, tokens: 60, tokT: now, stale: false };
         this.peers.set(id, p);
         this.forceFull = true;

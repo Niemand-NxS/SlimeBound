@@ -20,6 +20,7 @@ export const CFG = {
   spitSpeed: 7, spitCd: 2.4,
   aggroPath: 11, // Wegdistanz in Feldern, ab der Gegner aufwachen
   talkR: 2.3,
+  portalR: 1.1, // Hineinlaufen löst den Portalsprung aus
   potionHeal: 0.4, potionCd: 1.5,
 };
 
@@ -112,6 +113,7 @@ export function createState(hour, carry = {}, mode = 'village', salt = 0, themeI
     netMode: null, // null = Solo, 'host' = Gegner werden hier simuliert, 'client' = Gegner kommen vom Host
     others: [], // andere Spieler (nur für den Host relevant): { id, x, z, alive }
     groupMult: 1,
+    portalLock: true, // Start meist neben dem Portal: erst verlassen, dann wirkt es
   };
 }
 
@@ -599,6 +601,13 @@ export function step(s, inp, dt) {
     if (b.lit) continue;
     const d = Math.hypot(b.x - p.x, b.z - p.z);
     if (d < nd) { nd = d; s.near = { type: 'brazier', brazier: b, label: 'Feuerschale entzünden' }; }
+  }
+  // Portal: Hineinlaufen reicht. Nach dem Eintreffen gesperrt, bis man das Portal verlassen hat (kein Teleport-Schleifen)
+  const pin = w.portals.find((pt) => Math.hypot(pt.x - p.x, pt.z - p.z) < CFG.portalR);
+  if (!pin) s.portalLock = false;
+  else if (!s.portalLock && s.time > 0.4 && !p.dead && !s.travel) {
+    const to = s.variant === 'endlos' && s.cleared && pin.to === 'village' ? 'next' : pin.to;
+    s.travel = to; s.portalLock = true; s.events.push({ type: 'travel', to });
   }
   if (inp.use && s.near && p.rollT <= 0 && s.time > 0.5) {
     if (s.near.type === 'chest') {

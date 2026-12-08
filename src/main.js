@@ -99,7 +99,7 @@ async function startNet(s) {
   }
   if (state !== s) { ses.leave(); return; } // inzwischen woanders
   netSession = ses;
-  setTimeout(() => { if (netSession === ses && ses.full) { toast('Raum voll (max. 4 Spieler) – du spielst allein'); ses.leave(); netSession = null; s.netMode = null; } }, 3200);
+  setTimeout(() => { if (netSession === ses && ses.full) { toast('Raum voll – du spielst allein'); ses.leave(); netSession = null; s.netMode = null; } }, 3200);
 }
 const remoteLabels = new Map();
 let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);

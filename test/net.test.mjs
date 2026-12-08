@@ -16,14 +16,14 @@ const mkEnemy = (id, x, z, hp = 100) => ({ id, kind: 'wurzling', lvl: 1, x, z, h
 
 class World {
   constructor() { this.hub = new MemoryHub(); this.now = 100; this.nodes = []; }
-  async add(uid, { x = 20, z = 20, mode = 'dungeon' } = {}) {
+  async add(uid, { x = 20, z = 20, mode = 'dungeon', room = 'room' } = {}) {
     const s = createState(3, { char: newChar() }, mode, 1);
     s.world = openWorld(40, 40);
     s.enemies = []; s.totalEnemies = 0;
     s.player.x = x; s.player.z = z; s.player.invuln = 0;
     s.stats.critChance = 0;
     const ses = new Session({ transport: this.hub.transport(uid), uid, clock: () => this.now, name: uid });
-    await ses.join('room', s);
+    await ses.join(room, s);
     const n = { uid, s, ses, inp: { ...idle } };
     this.nodes.push(n);
     return n;
@@ -226,6 +226,14 @@ await test('Maximal 4 Spieler pro Raum', async () => {
   assert.equal(w.nodes[0].ses.active().length, 3);
   assert.equal(e.ses.full, true);
   assert.equal(w.nodes[0].ses.peers.has('e'), false, 'Fünfter wird nicht aufgenommen');
+});
+
+await test('Hauptinsel (Dorf): deutlich mehr als 4 Spieler gleichzeitig sichtbar', async () => {
+  const w = new World();
+  for (let i = 0; i < 8; i++) await w.add('p' + i, { mode: 'village', room: 'village', x: 20 + i, z: 20 });
+  w.tick(60);
+  for (const nd of w.nodes) assert.equal(nd.ses.active().length, 7);
+  assert.equal(w.nodes[7].ses.full, false);
 });
 
 console.log(`\n${ok} Netzwerk-Tests bestanden`);
