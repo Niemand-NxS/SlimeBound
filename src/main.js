@@ -1,8 +1,8 @@
 import { ensureSignedIn } from './firebase/index.js';
 import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
-import { ABIL, ENEMIES, WORLD_EVENTS } from './game/data.js';
+import { ABIL, ENEMIES, WORLD_EVENTS, SLIMES } from './game/data.js';
 const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
-import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
+import { xpNeed, ultOf, MAX_LEVEL, createChar } from './game/char.js';
 import { createUI } from './ui.js';
 import { ensureQuests, questProgress } from './game/town.js';
 import { Session } from './net/session.js';
@@ -56,11 +56,40 @@ function showMenu(v, started = true) {
 $('start').addEventListener('click', (e) => {
   const m = e.target.closest('[data-m]')?.dataset.m;
   if (!m) return;
-  if (m === 'play') showMenu(false);
+  if (m === 'play') { if (!state.char.created) { showCreate(); return; } showMenu(false); }
   else if (m === 'settings') { $('startmain').hidden = true; $('startsettings').hidden = false; }
   else if (m === 'controls') { $('startmain').hidden = true; $('startcontrols').hidden = false; }
   else if (m === 'back') { $('startmain').hidden = false; $('startsettings').hidden = true; $('startcontrols').hidden = true; }
   else if (m === 'village') { showMenu(false); enter('village'); }
+});
+// Charaktererstellung: Schleimart und Name, vor dem ersten Spiel
+let pick = null;
+function showCreate() {
+  $('start').style.display = 'none';
+  $('create').style.display = 'flex';
+  pick = null;
+  $('cgo').disabled = true;
+  $('cname').value = state.char.name === 'Schleim' ? '' : state.char.name;
+  $('cards').innerHTML = Object.entries(SLIMES).map(([id, sl]) => {
+    const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+    const ab = sl.abil.map((a) => ABIL[a].name).join(' · ');
+    return `<div class="card" data-id="${id}"><div class="sw" style="background:${hex(sl.body)}"><i style="background:${hex(sl.core)}"></i></div><b>${sl.name}</b><em>${sl.role}</em><small>${ab}</small><small>Ultimate: ${ABIL[sl.ult].name}</small></div>`;
+  }).join('');
+}
+$('cards').addEventListener('click', (e) => {
+  const c = e.target.closest('.card');
+  if (!c) return;
+  pick = c.dataset.id;
+  for (const x of $('cards').children) x.classList.toggle('sel', x === c);
+  $('cgo').disabled = false;
+});
+$('cgo').addEventListener('click', () => {
+  if (!pick || !createChar(state.char, pick, $('cname').value)) return;
+  refreshStats(state);
+  state.player.hp = state.player.maxHp;
+  saveLocal(state.char);
+  $('create').style.display = 'none';
+  showMenu(false);
 });
 $('start').addEventListener('change', () => {
   settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value;

@@ -9,7 +9,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export function newChar(slime = 'rot', name = 'Schleim') {
   const w = startWeapon();
   return {
-    v: 1, name, slime, shape: 'cube', hat: null,
+    v: 1, created: false, name, slime, shape: 'cube', hat: null,
     level: 1, xp: 0, points: 0, attrs: { str: 0, vit: 0, agi: 0, mag: 0 },
     inv: [], equip: { weapon: w }, gold: 0, potions: 2,
     abil: { equipped: ['feuerball', null, null], ranks: {} },
@@ -91,6 +91,7 @@ export function sanitize(raw) {
   const c = { ...base };
   c.name = String(raw.name || base.name).slice(0, 16);
   c.slime = SLIMES[raw.slime] ? raw.slime : 'rot';
+  c.created = raw.created === undefined ? true : !!raw.created; // alte Spielstände gelten als angelegt
   c.shape = ['cube', 'kristall', 'pyramide'].includes(raw.shape) ? raw.shape : 'cube';
   c.hat = ['krone', 'zylinder', 'helm'].includes(raw.hat) ? raw.hat : null;
   c.level = clamp(Math.floor(+raw.level || 1), 1, MAX_LEVEL);
@@ -172,5 +173,15 @@ export function setSlime(c, id) {
   c.slime = id;
   const own = ownedAbilities(c);
   c.abil.equipped = [0, 1, 2].map((i) => own[i] || null);
+  return true;
+}
+
+// Charaktererstellung: Schleimart und Name wählen (einmalig beim ersten Start)
+export function createChar(c, id, name) {
+  if (!SLIMES[id]) return false;
+  c.slime = id;
+  c.name = String(name || '').trim().slice(0, 16) || 'Schleim';
+  c.abil.equipped = [0, 1, 2].map((i) => ownedAbilities(c)[i] || null);
+  c.created = true;
   return true;
 }

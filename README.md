@@ -130,3 +130,6 @@ Nicht getestet / ehrlich:
 - **Portale** lösen beim Hineinlaufen sofort aus (E geht weiter). Nach dem Ankommen ist ein Portal gesperrt, bis man es verlassen hat.
 - **Hauptinsel**: Das Dorf-Netzwerk nimmt bis zu 24 Spieler auf (Dungeons weiterhin 4). Bei vielen Spielern steigt der Datenverkehr im RTDB-Raum; nicht unter Last getestet.
 - Screenshots: `docs/screenshots/`, Thumbnail: `docs/thumbnail.png` (auch als `og:image`).
+
+## Charaktererstellung
+Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schleimart und Name. Bestehende Spielstände überspringen die Auswahl; die Farbe lässt sich weiterhin im Magierturm wechseln.

@@ -778,4 +778,16 @@ test('Portal im Dorf: Hineinlaufen führt zum Dungeon-Portal', () => {
   assert.equal(s.travel, 'dungeon');
 });
 
+import { createChar } from '../src/game/char.js';
+test('Charaktererstellung: neuer Charakter ist nicht angelegt, Wahl setzt Schleimart, Name und Fähigkeiten', () => {
+  const c = newChar();
+  assert.equal(c.created, false);
+  assert.equal(createChar(c, 'xx', 'A'), false);
+  assert.ok(createChar(c, 'gruen', '  Moos  '));
+  assert.ok(c.created && c.slime === 'gruen' && c.name === 'Moos' && c.abil.equipped[0] === 'giftpfeil');
+  assert.equal(sanitize(JSON.parse(JSON.stringify(c))).created, true);
+  const old = JSON.parse(JSON.stringify(newChar())); delete old.created; old.level = 3;
+  assert.equal(sanitize(old).created, true, 'alte Spielstände überspringen die Auswahl');
+});
+
 console.log(`\n${ok} Tests bestanden`);
