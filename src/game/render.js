@@ -86,6 +86,9 @@ export function createRenderer(parent) {
     if (h === hatKey) return;
     hatKey = h;
     hatG.clear();
+    fillHat(hatG, h);
+  }
+  function fillHat(hatG, h) {
     if (h === 'krone') {
       part(hatG, 0.9, 0.14, 0.9, 0xf2b81a, 0, 0.07, 0);
       for (const [x, z] of [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38], [0, 0]]) part(hatG, 0.14, 0.26, 0.14, 0xf2b81a, x, 0.27, z);
@@ -231,7 +234,7 @@ export function createRenderer(parent) {
 
   // ---------- Welt ----------
   let envGroup = null, envMesh = null, theme = null, world = null;
-  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map(), drops = new Map(), zones = new Map(), chests = new Map(), braziers = new Map(), traps = new Map(), teles = new Map();
+  const enemies = new Map(), shots = new Map(), eshots = new Map(), loot = new Map(), drops = new Map(), zones = new Map(), remotes = new Map(), chests = new Map(), braziers = new Map(), traps = new Map(), teles = new Map();
   const npcMeshes = [], portalMeshes = [];
   const rings = [];
   const camTarget = new THREE.Vector3();
@@ -375,7 +378,7 @@ export function createRenderer(parent) {
     scene.background = new THREE.Color(vivid(theme.sky, 1.3));
     hemi.color.setHex(vivid(theme.light, 1.2));
     sun.color.setHex(vivid(theme.light, 1.2));
-    for (const m of [enemies, shots, eshots, loot, drops, zones, chests, braziers, traps, teles]) {
+    for (const m of [enemies, shots, eshots, loot, drops, zones, remotes, chests, braziers, traps, teles]) {
       for (const o of m.values()) scene.remove(o);
       m.clear();
     }
@@ -406,6 +409,32 @@ export function createRenderer(parent) {
   const gemGeo = new THREE.OctahedronGeometry(0.26);
   const gemMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.4, roughness: 0.35 });
   const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
+
+  // Andere Spieler (aus Netzwerk-Daten): einfacher Schleim mit eigener Farbe, gleiche Hüte
+  function makeRemote(r) {
+    let h = 0;
+    for (const ch of String(r.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const col = new THREE.Color().setHSL((h % 360) / 360, 0.8, 0.5);
+    const g = new THREE.Group();
+    const pv = new THREE.Group();
+    g.add(pv);
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true }));
+    sh.castShadow = true;
+    const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true }));
+    co.scale.setScalar(0.46);
+    pv.add(sh, co);
+    for (const sx of [-1, 1]) {
+      const e = new THREE.Mesh(unitBox, std(0xf4efe2));
+      e.scale.set(0.22, 0.26, 0.06);
+      e.position.set(sx * 0.28, 0.12, BW / 2 + 0.03);
+      pv.add(e);
+    }
+    const hg = new THREE.Group();
+    hg.position.y = BH / 2 - 0.02;
+    pv.add(hg);
+    g.userData = { pv, hg, hat: null };
+    return g;
+  }
 
   const CHEST_COL = { normal: 0x9a5a28, locked: 0x5a5a68, secret: 0x8a38c8, mini: 0x2a78f0, boss: 0xffb020 };
   function makeChest(c) {
@@ -638,6 +667,15 @@ export function createRenderer(parent) {
         if (d.item.r >= 2 && Math.random() < 0.25) spark(d.x, 0.2, d.z, 0, 2, 0, RARITY[d.item.r].color, 0.1, 0.7, -0.5);
       },
     );
+    sync(remotes, state.remotes || [], makeRemote, (m, r) => {
+      const gg = r.g || 0.65;
+      m.position.set(r.x, 0, r.z);
+      const u = m.userData;
+      u.pv.scale.setScalar(gg);
+      u.pv.position.y = 0.6 * gg + (r.rl ? 0 : Math.abs(Math.sin(t * 6 + r.x)) * 0.05 * Math.min(1, Math.hypot(0, 0) + 1));
+      u.pv.rotation.y = r.fa || 0;
+      if (u.hat !== (r.ht || '')) { u.hat = r.ht || ''; u.hg.clear(); fillHat(u.hg, u.hat); }
+    });
     sync(chests, state.chests, makeChest, (m, c) => {
       m.position.set(c.x, 0, c.z);
       m.userData.lid.rotation.x = c.open ? -1.25 : 0;

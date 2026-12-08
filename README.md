@@ -79,3 +79,23 @@ Bekannt / ehrlich:
 - Tagesaufträge richten sich nach dem Gerätedatum; ohne Server lässt sich das nicht fälschungssicher machen.
 - Kosmetik und Schmiede-Werte sind clientseitig und damit manipulierbar, solange es keine serverseitige Prüfung gibt.
 - Die Wache Gorm hat weiterhin nur Sprüche. Die Firestore-Regeln begrenzen nur Level und Gold, nicht die neuen Felder.
+
+### Phase 5 – Mehrspieler
+Neu:
+- **Transportschicht** (`src/net/transport.js`): drei austauschbare Wege mit gleicher Schnittstelle: Firebase Realtime Database (Produktivweg), BroadcastChannel (mehrere Browser-Tabs, ohne Server) und ein In-Memory-Hub für Tests (mit Verzögerung und Paketverlust).
+- **Sitzung** (`src/net/session.js`): Anwesenheit, Host-Wahl (kleinste Spieler-ID, wechselt automatisch, wenn der Host geht), Zustand 15 Hz, Gegner-Snapshots 10 Hz (vollständig alle 2 s), max. 4 Spieler je Raum.
+- **Interpolation** (`interp.js`): Zeitstempel + Sequenznummern, Lerp/Winkel-Slerp, begrenzte Extrapolation (250 ms), alte/doppelte Pakete verworfen, Uhrenabgleich je Mitspieler.
+- **Client Prediction + Reconciliation** (`reconcile.js`): der Client bewegt sich sofort; korrigiert der Host, werden unbestätigte Eingaben auf der Host-Position wiederholt (kleine Fehler weich, große hart).
+- **Host-autoritative Gegner**: nur der Host simuliert Gegner, Bosse und Projektile; Clients melden Treffer, der Host prüft (Schadenslimit nach Stufe, Rate-Limit, Reichweite) und wendet sie an. Gegnerschaden an Mitspielern kommt vom Host. Belohnungen (Erfahrung, Gold, Beute) bekommt jeder Spieler.
+- **Gruppengröße skaliert Gegner**: Schaden wird durch (1 + 0,5 × Mitspieler) geteilt.
+- **Dorf**: gemeinsamer Raum, Spieler sehen sich mit Namen und Stufe. **Dungeon**: gemeinsam nur mit gleichem **Gruppencode** (Portalmenü) und gleichem Gebiet; ohne Code immer allein. Solo funktioniert unverändert und ohne Verbindung.
+- Mobil: weniger Tasten (leere Fähigkeits-Plätze ausgeblendet, Schlag = Angriffstaste lange halten, Menü oben rechts).
+- Neue Realtime-Database-Regeln in `database.rules.json` (Zwischenlösung, siehe unten).
+Getestet:
+- `npm test`: 39 Simulationstests + **12 Netzwerktests** (Interpolation, Host-Wahl, Snapshots, geprüfte Treffer inkl. Ablehnung übertriebener/zu häufiger Treffer, Belohnung für alle, Schaden an entfernten Spielern, Teleport-Korrektur, Prediction, Host-Wechsel, 80 ms Verzögerung + 20 % Verlust, 4-Spieler-Grenze).
+- `node test/two-tabs.mjs` (zwei echte Browser-Tabs über BroadcastChannel, nach `npm run build` und `npx vite preview --port 4173`): beide sehen sich im Dorf, Bewegung wird übertragen, gemeinsamer Dungeon mit Host und Client, Treffer des Clients wirkt auf den Host-Gegner.
+Nicht getestet / ehrlich:
+- **Der Firebase-Weg (RTDB-Transport und Regeln) wurde nicht live getestet**: die Sandbox erreicht Firebase nicht. Die Logik ist über die anderen Transporte getestet, die RTDB-Anbindung selbst nicht. Die neuen Regeln müssen von Hand in der Firebase-Konsole eingefügt werden und wurden nicht im Emulator geprüft.
+- Die Host-Prüfung ist eine **Zwischenlösung**: der Host ist ein Spieler und kann cheaten; die Regeln erlauben jedem angemeldeten Spieler, den Gegner-Snapshot zu schreiben. Ein echter autoritativer Server (Cloud Run bzw. Cloud Functions, Blaze-Plan) ist nicht umgesetzt.
+- Gegner zielen bei fehlender Sichtlinie zum entfernten Spieler per Direktlauf; Truhen, Rätsel und Fallen sind pro Spieler. Stirbt der Host, frieren Gegner kurz ein, bis der nächste Spieler übernimmt. Die Gruppengrenze (4) wird nur clientseitig durchgesetzt. Kein App Check.
+- Mobil nicht auf echten Geräten getestet (nur Emulation).

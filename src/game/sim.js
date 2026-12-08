@@ -80,6 +80,9 @@ export function createState(hour, carry = {}, mode = 'village', salt = 0, themeI
     flow: null, flowCell: -1, near: null, travel: null,
     totalEnemies: enemies.length, cleared: false,
     talkIdx: {},
+    netMode: null, // null = Solo, 'host' = Gegner werden hier simuliert, 'client' = Gegner kommen vom Host
+    others: [], // andere Spieler (nur für den Host relevant): { id, x, z, alive }
+    groupMult: 1,
   };
 }
 
@@ -134,7 +137,7 @@ function healPlayer(s, n) {
   if (p.hp > before) s.events.push({ type: 'dmg', x: p.x, z: p.z, v: Math.round(p.hp - before), heal: true });
 }
 
-function hurtPlayer(s, amount, fromX, fromZ) {
+export function hurtPlayer(s, amount, fromX, fromZ) {
   const p = s.player;
   if (p.invuln > 0 || p.dead) return;
   let d = amount * 50 / (50 + s.stats.armor);
@@ -157,13 +160,24 @@ function hurtPlayer(s, amount, fromX, fromZ) {
 }
 
 function applyStatus(s, e, status) {
+  if (status && status.burn && s.netMode === 'client' && e.net) { s.events.push({ type: 'netburn', id: e.id, t: status.burn, dmg: Math.max(1, s.stats.magDmg * 0.3) }); return; }
   if (status && status.burn) e.burn = { t: status.burn, tk: 0, dmg: Math.max(1, s.stats.magDmg * 0.3) };
 }
 
 // Schaden an einem Gegner: Krit, Lebensraub, Legendäres
 function damage(s, e, dmg, kx, kz, opt = {}) {
   let crit = false;
+  const netProxy = s.netMode === 'client' && e.net;
   if (opt.canCrit && s.rng() * 100 < s.stats.critChance) { crit = true; dmg *= 1.8; }
+  if (netProxy) {
+    // Client: Schaden wird dem Host gemeldet (er prüft und wendet an); lokal nur Rückmeldung
+    dmg = Math.max(1, Math.round(dmg));
+    s.events.push({ type: 'nethit', id: e.id, dmg, crit });
+    e.hitT = 0.12;
+    s.events.push({ type: 'dmg', x: e.x, z: e.z, v: dmg, crit });
+    if (s.stats.ls > 0 && !opt.noLeech) healPlayer(s, dmg * s.stats.ls / 100);
+    return;
+  }
   if (e.expose > 0) dmg *= 2;
   dmg = Math.max(1, Math.round(dmg));
   e.hp -= dmg;
@@ -349,7 +363,7 @@ function giveItem(s, it) {
   return true;
 }
 
-function killReward(s, e) {
+export function killReward(s, e, remote = false) {
   const c = s.char;
   s.kills++;
   c.stats.kills++;
@@ -367,7 +381,7 @@ function killReward(s, e) {
     s.chests.push({ id: 'cb' + e.id, x: e.x, z: e.z, kind: e.boss === 2 ? 'boss' : 'mini', open: false, locked: false });
     s.events.push({ type: 'bossdead', boss: e.boss, name: ENEMIES[e.kind].name, x: e.x, z: e.z });
   }
-  s.events.push({ type: 'kill', x: e.x, z: e.z });
+  s.events.push({ type: 'kill', x: e.x, z: e.z, meta: remote ? null : { id: e.id, kind: e.kind, x: e.x, z: e.z, xp: e.xp, gold: e.gold, lvl: e.lvl, room: e.room, boss: e.boss } });
   s.events.push({ type: 'xp', x: e.x, z: e.z, v: xpGain });
   if (s.stats.leg.has('echo')) {
     const cd = s.player.cd;
@@ -379,6 +393,51 @@ function killReward(s, e) {
     s.player.hp = s.player.maxHp;
     s.events.push({ type: 'levelup', level: c.level });
   }
+}
+
+// Reine Bewegung (Beschleunigung + Wandkollision) für Vorhersage/Wiederholung durch das Netzwerk
+export function moveOnly(world, p, mx, mz, dt, speed) {
+  const ml = Math.hypot(mx, mz);
+  if (ml > 1) { mx /= ml; mz /= ml; }
+  const moving = ml > 0.08;
+  const k = Math.min(1, dt * CFG.accel);
+  p.vx += ((moving ? mx : 0) * speed - p.vx) * k;
+  p.vz += ((moving ? mz : 0) * speed - p.vz) * k;
+  p.x += p.vx * dt;
+  p.z += p.vz * dt;
+  resolve({ world }, p, CFG.playerR);
+}
+
+// Ziel eines Gegners: nächster lebender Spieler (lokal oder entfernt)
+function pickTarget(s, e) {
+  const p = s.player;
+  let best = { x: p.x, z: p.z, id: null, d: Math.hypot(p.x - e.x, p.z - e.z) };
+  for (const o of s.others) {
+    if (o.alive === false) continue;
+    const d = Math.hypot(o.x - e.x, o.z - e.z);
+    if (d < best.d) best = { x: o.x, z: o.z, id: o.id, d };
+  }
+  return best;
+}
+function teleHits(t, x, z) {
+  if (t.kind === 'circle') return Math.hypot(x - t.x, z - t.z) < t.r + 0.3;
+  const px = x - t.x, pz = z - t.z;
+  const proj = Math.max(0, Math.min(t.len, px * t.dx + pz * t.dz));
+  return Math.hypot(px - t.dx * proj, pz - t.dz * proj) < t.w / 2 + 0.3;
+}
+
+// Vom Host aufgerufen, wenn ein Mitspieler Schaden meldet (nach Prüfung in session.js). Gruppengröße skaliert die Gegner.
+export function netDamage(s, id, dmg, groupMult = 1) {
+  const e = s.enemies.find((x) => x.id === id);
+  if (!e || e.hp <= 0) return false;
+  damage(s, e, dmg / groupMult, 0, 0, { noLeech: true, chain: true });
+  return true;
+}
+export function netBurn(s, id, t, dmg) {
+  const e = s.enemies.find((x) => x.id === id);
+  if (!e || e.hp <= 0) return false;
+  e.burn = { t: Math.min(6, t), tk: 0, dmg: Math.min(200, Math.max(1, dmg)) };
+  return true;
 }
 
 export function step(s, inp, dt) {
@@ -586,14 +645,10 @@ export function step(s, inp, dt) {
   for (const t of s.tele) {
     t.t -= dt;
     if (t.t > 0) { tk.push(t); continue; }
-    let hit = false;
-    if (t.kind === 'circle') hit = Math.hypot(p.x - t.x, p.z - t.z) < t.r + 0.3;
-    else {
-      const px = p.x - t.x, pz = p.z - t.z;
-      const proj = Math.max(0, Math.min(t.len, px * t.dx + pz * t.dz));
-      hit = Math.hypot(px - t.dx * proj, pz - t.dz * proj) < t.w / 2 + 0.3;
+    if (s.netMode !== 'client') {
+      if (teleHits(t, p.x, p.z)) hurtPlayer(s, t.dmg, t.x, t.z);
+      for (const o of s.others) if (o.alive !== false && teleHits(t, o.x, o.z)) s.events.push({ type: 'nethurt', to: o.id, dmg: t.dmg, x: t.x, z: t.z });
     }
-    if (hit) hurtPlayer(s, t.dmg, t.x, t.z);
     if (t.expose && t.owner && t.owner.hp > 0) { t.owner.expose = 3; s.events.push({ type: 'expose', x: t.owner.x, z: t.owner.z }); }
     s.events.push({ type: 'slam', x: t.x, z: t.z, r: t.kind === 'circle' ? t.r : 1.5, color: 0x6a9a30, enemy: true });
   }
@@ -608,8 +663,8 @@ export function step(s, inp, dt) {
     }
   }
 
-  // Gegner
-  for (const e of s.enemies) {
+  // Gegner (nur Solo/Host; ein Client bekommt sie als Snapshot vom Host)
+  if (s.netMode !== 'client') for (const e of s.enemies) {
     if (e.burn) {
       e.burn.t -= dt;
       e.burn.tk -= dt;
@@ -619,16 +674,18 @@ export function step(s, inp, dt) {
     if (!e.aggro) {
       const fd = flowAt(w, s.flow, e.x, e.z);
       if (fd >= 0 && fd <= CFG.aggroPath) wake(s, e);
+      else if (s.others.some((o) => o.alive !== false && Math.hypot(o.x - e.x, o.z - e.z) < 9 && los(w, e.x, e.z, o.x, o.z))) wake(s, e);
     }
-    const dx = p.x - e.x;
-    const dz = p.z - e.z;
+    const T = pickTarget(s, e);
+    const dx = T.x - e.x;
+    const dz = T.z - e.z;
     const d = Math.hypot(dx, dz) || 0.0001;
     let mvx = 0;
     let mvz = 0;
     if (e.aggro) {
-      const seen = los(w, e.x, e.z, p.x, p.z);
-      let tx = p.x;
-      let tz = p.z;
+      const seen = los(w, e.x, e.z, T.x, T.z);
+      let tx = T.x;
+      let tz = T.z;
       if (!seen) {
         const bs = bestStep(w, s.flow, e.x, e.z);
         if (bs) { tx = bs.x; tz = bs.z; }
@@ -657,9 +714,14 @@ export function step(s, inp, dt) {
     e.kz *= decay;
     e.hitT = Math.max(0, e.hitT - dt);
     resolve(s, e, rad(e));
-    if (d < CFG.playerR + rad(e)) hurtPlayer(s, e.dmg, e.x, e.z);
+    if (Math.hypot(p.x - e.x, p.z - e.z) < CFG.playerR + rad(e)) hurtPlayer(s, e.dmg, e.x, e.z);
+    for (const o of s.others) {
+      if (o.alive === false || Math.hypot(o.x - e.x, o.z - e.z) >= CFG.playerR + rad(e)) continue;
+      e.hc = e.hc || {};
+      if ((e.hc[o.id] || 0) <= s.time) { e.hc[o.id] = s.time + CFG.invuln; s.events.push({ type: 'nethurt', to: o.id, dmg: e.dmg, x: e.x, z: e.z }); }
+    }
   }
-  for (let i = 0; i < s.enemies.length; i++) {
+  if (s.netMode !== 'client') for (let i = 0; i < s.enemies.length; i++) {
     for (let j = i + 1; j < s.enemies.length; j++) {
       const a = s.enemies[i];
       const b = s.enemies[j];
@@ -705,10 +767,12 @@ export function step(s, inp, dt) {
     sh.z += sh.vz * dt;
     sh.life -= dt;
     if (sh.life <= 0 || isSolid(w, sh.x, sh.z)) continue;
-    if (Math.hypot(sh.x - p.x, sh.z - p.z) < CFG.playerR + 0.2) {
+    if (s.netMode !== 'client' && Math.hypot(sh.x - p.x, sh.z - p.z) < CFG.playerR + 0.2) {
       hurtPlayer(s, sh.dmg, sh.x - sh.vx, sh.z - sh.vz);
       continue;
     }
+    const oh = s.netMode === 'host' ? s.others.find((o) => o.alive !== false && Math.hypot(sh.x - o.x, sh.z - o.z) < CFG.playerR + 0.2) : null;
+    if (oh) { s.events.push({ type: 'nethurt', to: oh.id, dmg: sh.dmg, x: sh.x - sh.vx, z: sh.z - sh.vz }); continue; }
     ekeep.push(sh);
   }
   s.eshots = ekeep;
@@ -716,11 +780,11 @@ export function step(s, inp, dt) {
   // Tote Gegner -> Belohnung
   const alive = [];
   for (const e of s.enemies) {
-    if (e.hp > 0) { alive.push(e); continue; }
+    if (e.hp > 0 || s.netMode === 'client') { alive.push(e); continue; }
     killReward(s, e);
   }
   s.enemies = alive;
-  if (s.mode === 'dungeon' && !s.cleared && s.totalEnemies > 0 && s.enemies.length === 0) {
+  if (s.mode === 'dungeon' && !s.cleared && s.totalEnemies > 0 && s.enemies.length === 0 && (s.netMode !== 'client' || s.netReady)) {
     s.cleared = true;
     s.char.gold += Math.round(5 * s.elvl * s.bonus);
     s.char.stats.dungeons++;

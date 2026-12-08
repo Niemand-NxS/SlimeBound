@@ -120,7 +120,7 @@ export function createUI(root, getState, onChange, hooks = {}) {
       b += `<h3>Deine Reise</h3><p>Besiegte Gegner: ${c.stats.kills} · gesäuberte Dungeons: ${c.stats.dungeons} · besiegte Endbosse: ${c.stats.bosses}</p>`;
     } else if (panel === 'portal') {
       const hr = THEMES[((hooks.hour() % THEMES.length) + THEMES.length) % THEMES.length].id;
-      b += '<p>Wähle ein Gebiet. Das Stundengebiet gibt +25 % Erfahrung und Gold.</p>';
+      b += `<p>Wähle ein Gebiet. Das Stundengebiet gibt +25 % Erfahrung und Gold.</p><div class="abrow"><span>Gruppencode <small>bis zu 4 Spieler: gleichen Code und gleiches Gebiet wählen. Leer = allein.</small></span><input id="party" maxlength="24" value="${esc(hooks.party ? hooks.party() : '')}" placeholder="z. B. freunde42"></div>`;
       for (const t of THEMES) {
         const ok = town.areaOpen(c, t.id);
         b += `<div class="abrow"><span>${t.name}${t.id === hr ? ' <small class="act">Stundengebiet +25 %</small>' : ''}<small>${ok ? '' : ' ab Stufe ' + town.AREA_LVL[t.id]}</small></span>${btn('go|' + t.id, 'Betreten', ok)}</div>`;
@@ -169,7 +169,7 @@ export function createUI(root, getState, onChange, hooks = {}) {
       case 'claim': { const r = town.claimQuest(c, +arg); if (r) { if (r.levels) { refreshStats(s); s.player.hp = s.player.maxHp; hooks.toast?.(`Stufe ${c.level}!`); } onChange(); } break; }
       case 'donate': { const r = town.donate(c, +arg); if (r === 'levelup') hooks.toast?.(`Das Dorf wächst: ${town.VILLAGE_NAMES[town.vLevel(c)]}!`); if (r) onChange(); break; }
       case 'meal': if (town.buyMeal(c)) onChange(); break;
-      case 'go': if (town.areaOpen(c, arg)) { toggle(false); hooks.travel?.(arg); return; } break;
+      case 'go': if (town.areaOpen(c, arg)) { const code = root.querySelector('#party')?.value || ''; toggle(false); hooks.travel?.(arg, code); return; } break;
       default: break;
     }
     render();

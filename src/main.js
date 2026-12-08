@@ -5,6 +5,9 @@ const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k
 import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
 import { createUI } from './ui.js';
 import { ensureQuests, questProgress } from './game/town.js';
+import { Session } from './net/session.js';
+import { BroadcastTransport, RtdbTransport } from './net/transport.js';
+import { initFirebase } from './firebase/index.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
 import { createRenderer } from './game/render.js';
@@ -26,9 +29,41 @@ for (const k of ['atk', 'heavy', 'roll', 'a1', 'a2', 'a3', 'ult', 'potion', 'men
 const input = createInput($('game'), slots);
 
 let run = 0;
+// ---------- Mehrspieler ----------
+// Dorf: gemeinsamer Raum. Dungeon: nur mit Gruppencode gemeinsam (ohne Code immer allein, auch offline).
+const netParam = params.get('net') || 'auto'; // off | broadcast | rtdb | auto
+const localId = 'p' + Math.random().toString(36).slice(2, 8);
+let netSession = null;
+let partyCode = '';
+try { partyCode = sessionStorage.getItem('mucoria.party') || ''; } catch { /* privat */ }
+const hashStr = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+async function startNet(s) {
+  if (netSession) { try { netSession.leave(); } catch { /* egal */ } netSession = null; }
+  s.netMode = null;
+  if (netParam === 'off') return;
+  const inDungeon = s.mode === 'dungeon';
+  if (inDungeon && !partyCode) return; // Solo-Dungeon
+  const room = inDungeon ? `d_${s.theme.id}_${s.hour}_${hashStr(partyCode).toString(36)}` : 'village';
+  let tr;
+  const fb = initFirebase();
+  if ((netParam === 'rtdb' || netParam === 'auto') && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
+  else if (typeof BroadcastChannel !== 'undefined') tr = new BroadcastTransport(localId);
+  else return;
+  const ses = new Session({ transport: tr, uid: user && tr instanceof RtdbTransport ? user.uid : localId, name: s.char.name });
+  try {
+    await ses.join(room, s);
+  } catch (e) {
+    toast('Mehrspieler nicht erreichbar – Solo-Spiel läuft weiter');
+    return;
+  }
+  if (state !== s) { ses.leave(); return; } // inzwischen woanders
+  netSession = ses;
+  setTimeout(() => { if (netSession === ses && ses.full) { toast('Raum voll (max. 4 Spieler) – du spielst allein'); ses.leave(); netSession = null; s.netMode = null; } }, 3200);
+}
+const remoteLabels = new Map();
 let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
 const dayNow = () => Math.floor((forced !== null ? forced * 3600000 : Date.now()) / 86400000);
-const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id) => enter('dungeon', id) });
+const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id, code) => { partyCode = (code || '').trim().slice(0, 24); try { sessionStorage.setItem('mucoria.party', partyCode); } catch { /* egal */ } enter('dungeon', id); }, party: () => partyCode });
 let user = null;
 ensureQuests(state.char, dayNow());
 renderer.setTheme(state);
@@ -58,20 +93,23 @@ function enter(mode, themeId = null) {
   saveLocal(state.char);
   const carry = { char: state.char, kills: state.kills, hp: state.player.hp };
   if (mode === 'dungeon') run++;
-  state = createState(currentHour(), carry, mode, run, themeId);
+  state = createState(currentHour(), carry, mode, mode === 'dungeon' && partyCode ? hashStr(partyCode) : run, themeId);
   ensureQuests(state.char, dayNow());
   renderer.setTheme(state);
   buildLabels();
+  startNet(state);
   toast(mode === 'village' ? 'Dorf auf der Himmelsinsel' : state.theme.name);
 }
 buildLabels();
 toast(state.theme.name);
+startNet(state);
 
 // Backend im Hintergrund: Solo-Spiel läuft immer, auch ohne Verbindung
 ensureSignedIn()
   .then(async (u) => {
     user = u;
     $('net').textContent = u ? 'Online' : 'Solo';
+    startNet(state);
     const remote = await loadRemote(u);
     if (remote && remote.updated > state.char.updated && remote.level >= state.char.level) {
       Object.assign(state.char, remote);
@@ -130,12 +168,14 @@ function frame(now) {
   }
   while (acc >= STEP) {
     step(state, inp, STEP);
+    if (netSession) netSession.recordInput(inp.mx, inp.mz, STEP);
     acc -= STEP;
   }
   saveT += dt; remoteT += dt;
   if (saveT > 10) { saveT = 0; saveLocal(state.char); }
   if (remoteT > 45) { remoteT = 0; saveRemote(user, state.char); }
 
+  if (netSession) netSession.handleEvents(state);
   for (const ev of state.events) {
     if (ev.type === 'talk') { if (!ui.openNpc(ev.id, `${ev.name}: ${ev.text}`)) toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000); }
     else if (ev.type === 'kill') questProgress(state.char, 'kill');
@@ -180,10 +220,12 @@ function frame(now) {
     const id = c.abil.equipped[i];
     abLabel(slots[k], id ? ABIL[id].name : '–');
     slots[k].style.opacity = id ? 1 : 0.4;
+    slots[k].classList.toggle('off', !id);
     setCd(slots[k], id ? p.cd.a[i] : 0, id ? abilCd(state, id) : 1);
   });
   const ult = ultOf(c);
   slots.ult.style.opacity = ult ? 1 : 0.4;
+  slots.ult.classList.toggle('off', !ult);
   setCd(slots.ult, ult ? p.cd.ult : 0, ult ? abilCd(state, ult) : 1);
   abLabel(slots.potion, `Trank ${c.potions}`);
   setCd(slots.potion, p.cd.pot, CFG.potionCd);
@@ -207,10 +249,26 @@ function frame(now) {
     l.el.style.transform = `translate(${sp.x}px, ${sp.y}px) translate(-50%, -100%)`;
   }
 
+  if (netSession) {
+    netSession.update(state, dt);
+    const n = netSession.active().length;
+    $('net').textContent = n ? `Online · ${n + 1} Spieler${state.netMode ? ' · ' + (state.netMode === 'host' ? 'Host' : 'Mitspieler') : ''}` : 'Online · allein';
+  }
+  const rl = state.remotes || [];
+  for (const r of rl) {
+    let el = remoteLabels.get(r.id);
+    if (!el) { el = document.createElement('div'); el.className = 'label'; $('labels').appendChild(el); remoteLabels.set(r.id, el); }
+    const sp = renderer.project(r.x, 1.6 * (r.g || 0.65) + 1.2, r.z);
+    el.innerHTML = `${(r.name || 'Spieler').replace(/[<>&]/g, '')}<small>Stufe ${r.lv}</small>`;
+    el.style.display = sp.visible && r.md === state.mode ? 'block' : 'none';
+    el.style.transform = `translate(${sp.x}px, ${sp.y}px) translate(-50%, -100%)`;
+  }
+  for (const [id, el] of remoteLabels) if (!rl.some((r) => r.id === id)) { el.remove(); remoteLabels.delete(id); }
+
   renderer.render(state, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__mucoria = { get state() { return state; } };
+window.__mucoria = { get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };

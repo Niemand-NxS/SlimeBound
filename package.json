@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "emulators": "firebase emulators:start",
-    "test": "node test/sim.test.mjs"
+    "test": "node test/sim.test.mjs && node test/net.test.mjs"
   },
   "dependencies": {
     "firebase": "^11.0.0",

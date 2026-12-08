@@ -47,8 +47,12 @@ export function createInput(area, btns) {
   for (const a of ACTS) {
     const b = btns[a];
     if (!b) continue;
-    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); b.setPointerCapture(e.pointerId); held[a] = true; latch[a] = true; });
-    const up = () => { held[a] = false; };
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); b.setPointerCapture(e.pointerId); held[a] = true; latch[a] = true;
+      // Handy: Angriffstaste lange halten = starker Schlag (die eigene Schlag-Taste ist dort ausgeblendet)
+      if (a === 'atk') { clearTimeout(b._lp); b._lp = setTimeout(() => { if (held.atk) { held.atk = false; latch.heavy = true; } }, 380); }
+    });
+    const up = () => { held[a] = false; clearTimeout(b._lp); };
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);
   }
