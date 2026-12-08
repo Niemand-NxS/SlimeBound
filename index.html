@@ -67,7 +67,21 @@
       #death { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20, 14, 10, .6); pointer-events: none; }
       #death .box { padding: 22px 40px; text-align: center; font-size: 32px; text-transform: uppercase; letter-spacing: .08em; }
       #death small { display: block; font-size: 13px; font-weight: 600; opacity: .8; margin-top: 10px; letter-spacing: .04em; text-transform: none; }
-      #help { position: fixed; bottom: 12px; left: 16px; max-width: 200px; font-size: 10px; opacity: .6; pointer-events: none; text-shadow: 2px 2px 0 #000; }
+      #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity .6s; background: radial-gradient(ellipse 70% 65% at 50% 50%, rgba(0,0,0,0) 35%, rgba(4,2,2,.55) 70%, rgba(2,1,1,.92) 100%); }
+      #pausebtn { position: fixed; top: 16px; right: 16px; z-index: 5; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+      #start { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 40%, rgba(60,40,28,.82), rgba(12,8,6,.96)); }
+      #startbox { padding: 28px 40px; min-width: min(380px, 88vw); text-align: center; }
+      #startbox h1 { margin: 0; font-size: 46px; letter-spacing: .18em; color: var(--accent); text-shadow: 3px 3px 0 #000; }
+      #startbox .sub { opacity: .7; margin-bottom: 18px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+      #startbox button { display: block; width: 100%; margin: 8px 0; padding: 11px; font: inherit; font-size: 16px; color: var(--text); background: #2a1f17; border: 3px solid var(--edge); cursor: pointer; }
+      #startbox button.big { font-size: 20px; background: var(--accent); color: #1a0e08; font-weight: 700; }
+      #startbox button:hover { filter: brightness(1.15); }
+      #startbox label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 14px; text-align: left; }
+      #startbox select { font: inherit; color: var(--text); background: #1e1710; border: 3px solid var(--edge); padding: 4px; }
+      #startbox p { font-size: 13px; line-height: 1.6; text-align: left; }
+      #info { margin-top: 16px; padding-top: 10px; border-top: 2px solid rgba(255,255,255,.12); font-size: 13px; }
+      [hidden] { display: none !important; }
+      #help { display: none; position: fixed; bottom: 12px; left: 16px; max-width: 200px; font-size: 10px; opacity: .6; pointer-events: none; text-shadow: 2px 2px 0 #000; }
 
       #abilities { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; }
       .ab span { font-size: 10px; line-height: 1.05; text-align: center; padding: 0 2px; max-width: 100%; overflow: hidden; word-break: break-word; hyphens: auto; }
@@ -96,6 +110,7 @@
         .ab[data-k="heavy"], .ab.off { display: none; }
         .ab[data-k="menu"] { position: fixed; top: 16px; right: 16px; width: 54px; height: 54px; }
         #help { display: none; }
+        #pausebtn { right: 80px; }
         #hud { padding: 6px 10px; } .bar { width: 150px; }
         #hint { bottom: auto; top: 40%; }
         #bossbar { top: 90px; width: 60vw; }
@@ -109,9 +124,6 @@
       <div id="lv"></div>
       <div class="bar" id="hpbar"><i></i><b></b></div>
       <div class="bar xp" id="xpbar"><i></i></div>
-      <div id="stats"></div>
-      <div id="theme"></div>
-      <div id="net">Verbinde …</div>
     </div>
     <div id="dmg"></div>
     <div id="ui"></div>
@@ -119,6 +131,30 @@
     <div id="toast" class="box"></div>
     <div id="hint" class="box"></div>
     <div id="death"><div class="box">Zerplatscht<small>Enter / Tippen: Aufwachen im Dorf</small></div></div>
+    <div id="vignette"></div>
+    <button id="pausebtn" class="box" aria-label="Menü">☰ Menü</button>
+    <div id="start"><div class="box" id="startbox">
+      <h1>MUCORIA</h1><div class="sub" id="startsub">Schleim-Dungeon-Abenteuer</div>
+      <div id="startmain">
+        <button data-m="play" class="big">Spielen</button>
+        <button data-m="settings">Einstellungen</button>
+        <button data-m="controls">Steuerung</button>
+        <button data-m="village" id="tovillage">Zurück ins Dorf</button>
+      </div>
+      <div id="startsettings" hidden>
+        <label>Vignette in Dungeons <select id="s-vig"><option value="0">Aus</option><option value="0.55">Leicht</option><option value="0.8" selected>Normal</option><option value="1">Stark</option></select></label>
+        <label>Schatten <select id="s-shadow"><option value="1" selected>An</option><option value="0">Aus</option></select></label>
+        <label>Auflösung <select id="s-res"><option value="1" selected>Hoch</option><option value="0.75">Mittel</option><option value="0.5">Niedrig (schneller)</option></select></label>
+        <label>Schadenszahlen <select id="s-dmg"><option value="1" selected>An</option><option value="0">Aus</option></select></label>
+        <label>Steuerungshinweis im Spiel <select id="s-help"><option value="0" selected>Aus</option><option value="1">An</option></select></label>
+        <button data-m="back">Zurück</button>
+      </div>
+      <div id="startcontrols" hidden>
+        <p>WASD: bewegen · J / Linksklick: Angriff · K / Rechtsklick: Schlag · Leertaste: Rolle · Q R F: Fähigkeiten · C: Ultimative · H: Trank · I: Charakter · E: Nutzen · Esc: Menü<br>Handy: Joystick links, Tasten rechts, langes Drücken auf Angriff = Schlag.</p>
+        <button data-m="back">Zurück</button>
+      </div>
+      <div id="info"><div id="stats"></div><div id="theme"></div><div id="net">Verbinde …</div></div>
+    </div></div>
     <div id="help">WASD: bewegen · J / Linksklick: Angriff · K / Rechtsklick: Schlag · Leertaste: Rolle · Q R F: Fähigkeiten · C: Ultimative · H: Trank · I: Charakter · E: Nutzen</div>
     <div id="abilities">
       <div class="ab use" data-k="use">Nutzen<small>E</small><i></i></div>

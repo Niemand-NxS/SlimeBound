@@ -787,5 +787,11 @@ export function createRenderer(parent) {
     return { x: (pv.x * 0.5 + 0.5) * parent.clientWidth, y: (-pv.y * 0.5 + 0.5) * parent.clientHeight, visible: pv.z < 1 };
   }
 
-  return { setTheme, render, screenToGround, project };
+  // Grafikeinstellungen: Schatten an/aus, Auflösung (1 = volle Gerätedichte, 0.6 = sparsam)
+  function setQuality({ shadows = true, res = 1 } = {}) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * res);
+    sun.castShadow = shadows;
+    scene.traverse((o) => { if (o.material) { for (const m of [].concat(o.material)) m.needsUpdate = true; } });
+  }
+  return { setTheme, render, screenToGround, project, setQuality };
 }

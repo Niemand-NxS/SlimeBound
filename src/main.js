@@ -28,6 +28,47 @@ const slots = {};
 for (const k of ['atk', 'heavy', 'roll', 'a1', 'a2', 'a3', 'ult', 'potion', 'menu', 'use']) slots[k] = q(k);
 const input = createInput($('game'), slots);
 
+// ---------- Startbildschirm, Pause-Menü, Einstellungen ----------
+const SKEY = 'mucoria.settings.v1';
+const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0 };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch { /* egal */ }
+let menuOpen = true; // Spiel pausiert, solange das Menü offen ist
+function applySettings() {
+  $('s-vig').value = String(settings.vig); $('s-shadow').value = String(settings.shadow); $('s-res').value = String(settings.res);
+  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help);
+  renderer.setQuality({ shadows: !!+settings.shadow, res: +settings.res });
+  $('help').style.display = +settings.help ? 'block' : 'none';
+  $('dmg').style.display = +settings.dmg ? '' : 'none';
+}
+function showMenu(v, started = true) {
+  menuOpen = v;
+  $('start').style.display = v ? 'flex' : 'none';
+  if (!v) return;
+  $('startmain').hidden = false; $('startsettings').hidden = true; $('startcontrols').hidden = true;
+  $('startsub').textContent = started ? 'Pause' : 'Schleim-Dungeon-Abenteuer';
+  $('startmain').querySelector('[data-m=play]').textContent = started ? 'Weiter' : 'Spielen';
+  $('tovillage').hidden = !started || state.mode === 'village';
+  const c = state.char;
+  $('stats').textContent = `${c.name} · Stufe ${c.level} · Gold ${c.gold} · Besiegt ${state.kills}` + (state.mode === 'village' ? '' : ` · Gegner übrig ${state.enemies.length}`);
+  $('theme').textContent = state.mode === 'village' ? `Dorf · Portal führt nach: ${themeForHour(currentHour()).name}` : state.theme.name + (state.variant === 'bossjagd' ? ' · Boss-Jagd' : state.variant === 'endlos' ? ` · Endlos, Etage ${state.floor}` : '') + (state.anomaly ? ` · Anomalie: ${state.anomaly.name}` : '');
+}
+$('start').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-m]')?.dataset.m;
+  if (!m) return;
+  if (m === 'play') showMenu(false);
+  else if (m === 'settings') { $('startmain').hidden = true; $('startsettings').hidden = false; }
+  else if (m === 'controls') { $('startmain').hidden = true; $('startcontrols').hidden = false; }
+  else if (m === 'back') { $('startmain').hidden = false; $('startsettings').hidden = true; $('startcontrols').hidden = true; }
+  else if (m === 'village') { showMenu(false); enter('village'); }
+});
+$('start').addEventListener('change', () => {
+  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value;
+  try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* egal */ }
+  applySettings();
+});
+$('pausebtn').addEventListener('click', () => { if (!menuOpen) showMenu(true); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.isOpen()) showMenu(!menuOpen); });
+
 let run = 0;
 // ---------- Mehrspieler ----------
 // Dorf: gemeinsamer Raum. Dungeon: nur mit Gruppencode gemeinsam (ohne Code immer allein, auch offline).
@@ -162,6 +203,8 @@ function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   acc += dt;
+  if (menuOpen) { acc = 0; $('vignette').style.opacity = 0; renderer.render(state, dt); requestAnimationFrame(frame); return; }
+  $('vignette').style.opacity = state.mode === 'dungeon' ? settings.vig : 0;
 
   const inp = input.read(renderer.screenToGround, state.player);
   if (inp.menu) ui.toggle();
@@ -212,11 +255,6 @@ function frame(now) {
   $('hpbar').firstChild.style.width = (100 * p.hp / p.maxHp) + '%';
   $('hpbar').lastChild.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}${p.shield > 0 ? ' +' + Math.ceil(p.shield) : ''}`;
   $('xpbar').firstChild.style.width = (c.level >= MAX_LEVEL ? 100 : 100 * c.xp / xpNeed(c.level)) + '%';
-  $('stats').textContent = village
-    ? `Gold ${c.gold}  ·  Besiegt ${state.kills}`
-    : `Gold ${c.gold}  ·  Besiegt ${state.kills}  ·  Gegner übrig ${state.enemies.length}`;
-  const next = forced !== null ? '' : ` · Wandlung in ${fmt((Math.floor(Date.now() / HOUR_MS) + 1) * HOUR_MS - Date.now())}`;
-  $('theme').textContent = village ? `Dorf · Portal führt nach: ${themeForHour(currentHour()).name}${next}` : state.theme.name;
   $('death').style.display = p.dead ? 'flex' : 'none';
   const wp = state.stats.weapon;
   setCd(slots.atk, p.cd.atk, wp.cd);
@@ -274,6 +312,8 @@ function frame(now) {
   renderer.render(state, dt);
   requestAnimationFrame(frame);
 }
+applySettings();
+showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser

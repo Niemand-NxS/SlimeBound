@@ -117,3 +117,10 @@ Nicht getestet / ehrlich:
 - Neue Spieler starten als Rotschleim; die Farbe wählt man im Magierturm (keine Auswahl bei Charaktererstellung). Farbwechsel ist kostenlos.
 - Gebiets-Gegner teilen sich die Modelle (Farben folgen dem Gebiet); Bosse sind optisch ähnlich. Kein Sound.
 - Balancing der neuen Fähigkeiten/Gebiete ist nur per Tests auf Funktion, nicht im Langzeitspiel geprüft. Firebase-Regeln/RTDB weiterhin unverändert und live ungetestet.
+
+## UI-Update: Startbildschirm, Menü, Vignette
+- **Startbildschirm** (Spielen / Einstellungen / Steuerung) und **Pause-Menü** (Esc oder Knopf „Menü“ oben rechts, pausiert das Spiel; „Zurück ins Dorf“ im Dungeon).
+- **Einstellungen** (lokal gespeichert): Vignette (Aus/Leicht/Normal/Stark), Schatten, Auflösung, Schadenszahlen, Steuerungshinweis.
+- **Vignette** nur in Dungeons (geschlossener Raum), im Dorf aus.
+- HUD oben links nur noch Name/Stufe, Leben, Erfahrung. Gold, Besiegte, Gegner übrig, Gebiet und Verbindungsstatus stehen im Menü. Gold/Inventar weiterhin im Held-Menü (I).
+- Hinweis: Im Mehrspielermodus pausiert das Menü nur lokal, die Welt läuft für Mitspieler weiter. `?menu=off` überspringt den Startbildschirm (für Tests).
