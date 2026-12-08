@@ -166,7 +166,7 @@ test('Spuck-Gegner schießt und trifft; Tod führt zurück ins Dorf', () => {
 });
 
 test('Gegner finden den Weg durch Gänge zum Spieler', () => {
-  const s = createState(9, {}, 'dungeon', 3);
+  const s = createState(9, {}, 'dungeon', 3, 'wald');
   const w = s.world;
   const last = w.rooms[w.rooms.length - 1];
   const e = s.enemies.find((x) => x.room === w.rooms.length - 1 && x.kind === 'wurzling');
@@ -612,6 +612,148 @@ test('Portalauswahl: Gebiete nach Stufe freigeschaltet, Dungeon nutzt gewähltes
   assert.equal(town.areaOpen(c, 'glut'), true);
   const s = createState(0, { char: c }, 'dungeon', 1, 'glut');
   assert.equal(s.theme.id, 'glut');
+});
+
+// ---------- Phase 6 ----------
+import { SLIMES, ABIL as AB, ENEMIES, AREA_ENEMIES, ANOMALIES } from '../src/game/data.js';
+import { setSlime, ownedAbilities, ultOf } from '../src/game/char.js';
+import { anomalyFor, worldEventFor } from '../src/game/sim.js';
+
+test('Phase 6: sechs Schleimfarben mit je 3 Fähigkeiten + Ultimate, alle definiert', () => {
+  assert.equal(Object.keys(SLIMES).length, 6);
+  for (const sl of Object.values(SLIMES)) {
+    assert.equal(sl.abil.length, 3);
+    for (const id of [...sl.abil, sl.ult]) assert.ok(AB[id], id);
+    assert.ok(AB[sl.ult].ult);
+  }
+});
+test('Phase 6: Farbwechsel belegt Fähigkeiten neu, ungültige Farbe wird abgelehnt', () => {
+  const c = newChar();
+  c.level = 15;
+  assert.ok(setSlime(c, 'blau'));
+  assert.equal(c.abil.equipped[0], 'eisspeer');
+  assert.ok(ownedAbilities(c).includes('eisbahn'));
+  assert.equal(ultOf(c), 'blizzard');
+  assert.equal(setSlime(c, 'pink'), false);
+  assert.equal(sanitize({ ...c, slime: 'pink' }).slime, 'rot');
+});
+test('Phase 6: jedes Gebiet hat eigene Gegner, Mini-Boss und Endboss', () => {
+  for (const t of THEMES) {
+    const s = createState(1, {}, 'dungeon', 2, t.id);
+    const a = AREA_ENEMIES[t.id];
+    assert.ok(s.enemies.some((e) => e.kind === a.melee));
+    assert.ok(s.enemies.some((e) => e.kind === a.mini && e.boss === 1));
+    assert.ok(s.enemies.some((e) => e.kind === a.boss && e.boss === 2));
+    for (const e of s.enemies) assert.ok(ENEMIES[e.kind]);
+  }
+  assert.equal(new Set(Object.values(AREA_ENEMIES).map((a) => a.boss)).size, 5);
+});
+test('Phase 6: Boss-Jagd hat nur Bosse und mehr Belohnung, Endlos skaliert je Etage', () => {
+  const bj = createState(1, {}, 'dungeon', 2, 'wald', 'bossjagd');
+  assert.ok(bj.enemies.length === 2 && bj.enemies.every((e) => e.boss));
+  const n = createState(1, {}, 'dungeon', 2, 'wald');
+  assert.ok(bj.bonus > n.bonus * 1.4);
+  const f1 = createState(1, {}, 'dungeon', 2, 'wald', 'endlos', 1);
+  const f4 = createState(1, {}, 'dungeon', 2, 'wald', 'endlos', 4);
+  assert.ok(f4.enemies[0].maxHp > f1.enemies[0].maxHp && f4.bonus > f1.bonus);
+  assert.equal(createState(1, {}, 'village', 0, null, 'endlos', 5).variant, 'normal');
+});
+test('Phase 6: Endlos-Portal führt nach dem Säubern zur nächsten Etage und merkt das Ergebnis', () => {
+  const s = createState(1, {}, 'dungeon', 2, 'wald', 'endlos', 3);
+  s.enemies = [enemy(1, 5, 5, 1)];
+  s.enemies[0].hp = 0;
+  step(s, idle, DT);
+  assert.ok(s.cleared);
+  assert.equal(s.char.stats.bestFloor, 3);
+  const pt = s.world.portals[0];
+  s.player.x = pt.x; s.player.z = pt.z;
+  step(s, { ...idle }, DT);
+  assert.equal(s.near.to, 'next');
+});
+test('Phase 6: Anomalien und Ereignisse sind pro Stunde/Salt deterministisch', () => {
+  let any = 0; let ev = 0;
+  for (let h = 0; h < 60; h++) {
+    assert.equal(anomalyFor(h, 7), anomalyFor(h, 7));
+    if (anomalyFor(h, 7)) { any++; assert.ok(ANOMALIES[anomalyFor(h, 7)]); }
+    if (worldEventFor(h, 7)) ev++;
+  }
+  assert.ok(any > 5 && any < 45 && ev > 5);
+});
+test('Phase 6: Anomalie Eisenhaut erhöht das Gegnerleben', () => {
+  let h = 0;
+  while (anomalyFor(h, 4) !== 'eisenhaut') h++;
+  const a = createState(h, {}, 'dungeon', 4, 'wald');
+  assert.equal(a.anomaly.id, 'eisenhaut');
+  assert.ok(a.enemies[0].maxHp >= Math.round(ENEMIES[a.enemies[0].kind].hp * 1.4) - 1);
+});
+test('Phase 6: Weltereignis Schleimflut erzeugt Gegner, Elite lässt sicher Beute fallen', () => {
+  const s = arena();
+  s.areaE = AREA_ENEMIES.wald;
+  s.wevent = { id: 'flut', at: 0, done: false };
+  s.time = 1;
+  step(s, idle, DT);
+  assert.equal(s.enemies.length, 5);
+  const s2 = arena();
+  s2.wevent = { id: 'elite', at: 0, done: false };
+  s2.time = 1;
+  step(s2, idle, DT);
+  assert.equal(s2.enemies.length, 1);
+  const el = s2.enemies[0];
+  assert.ok(el.elite && el.maxHp > 40);
+  el.hp = 0;
+  step(s2, idle, DT);
+  assert.ok(s2.drops.length >= 1 && s2.drops[0].item.r >= 2);
+});
+test('Phase 6: Verlangsamung (Frost) senkt das Gegnertempo', () => {
+  const s = arena();
+  const e = enemy(1, 25, 20, 999);
+  e.speed = 3; e.aggro = true; e.slow = 0;
+  const f = enemy(2, 15, 20, 999);
+  f.speed = 3; f.aggro = true; f.slow = 5;
+  s.enemies = [e, f]; s.totalEnemies = 2;
+  s.player.x = 20; s.player.z = 20; s.player.invuln = 1e9;
+  for (let i = 0; i < 30; i++) step(s, idle, DT);
+  assert.ok(Math.abs(25 - e.x) > Math.abs(15 - f.x) * 1.5);
+});
+test('Phase 6: Blinkschritt springt nach vorn, stoppt vor Wänden und macht kurz unverwundbar', () => {
+  const s = arena();
+  s.char.slime = 'lila'; s.char.level = 10;
+  s.char.abil.equipped = ['arkanstrahl', 'blinkschritt', null];
+  refreshStats(s);
+  step(s, { ...idle, ax: 1, az: 0, a2: true }, DT);
+  assert.ok(s.player.x > 23.5 && s.player.invuln > 0.3);
+});
+test('Phase 6: Heilende Ultimates (Urwald) heilen und Segen gibt Schild', () => {
+  const s = arena();
+  s.char.slime = 'weiss'; s.char.level = 15;
+  s.char.abil.equipped = ['lichtstrahl', 'segen', null];
+  refreshStats(s);
+  s.player.hp = 10;
+  step(s, { ...idle, a2: true }, DT);
+  assert.ok(s.player.hp > 10 && s.player.shield > 0);
+});
+test('Phase 6: Runen – Stats, Wächterrune gibt Start-Schild, Beuterune erhöht Drops', () => {
+  const rng = mulberry32(5);
+  const it = genItem(rng, 10, { slot: 'rune' });
+  assert.equal(it.slot, 'rune');
+  assert.ok(it.rune && it.stats[it.rune] > 0);
+  const c = newChar();
+  c.equip.rune = { ...it, rune: 'ward', stats: { ward: 20 } };
+  const s = createState(1, { char: c }, 'dungeon', 2, 'wald');
+  assert.ok(Math.abs(s.player.shield - s.player.maxHp * 0.2) < 0.01);
+  assert.equal(sanitize(JSON.parse(JSON.stringify(c))).equip.rune.slot, 'rune');
+});
+test('Phase 6: neue Waffen und Legendäre funktionieren (Speer, Armbrust, Frostbiss)', () => {
+  const c = newChar();
+  c.equip.weapon = { id: 'w', slot: 'weapon', r: 4, ilvl: 5, up: 0, base: 'speer', leg: 'frostbiss', name: 'Frostbiss', stats: { atk: 10 } };
+  const st = derive(c);
+  assert.ok(st.leg.has('frostbiss') && st.weapon.range > 3);
+  const s = arena();
+  s.char = c; refreshStats(s);
+  const e = enemy(1, 22, 20, 999); e.aggro = true;
+  s.enemies = [e]; s.totalEnemies = 1;
+  step(s, { ...idle, ax: 1, az: 0, atk: true }, DT);
+  assert.ok(e.slow > 0 || e.hp < 999);
 });
 
 console.log(`\n${ok} Tests bestanden`);

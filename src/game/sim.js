@@ -4,7 +4,7 @@
 import { mulberry32 } from './rng.js';
 import { themeForHour, VILLAGE } from './theme.js';
 import { T, generateVillage, generateDungeon, solidCell, isSolid, los, flowField, bestStep, flowAt } from './world.js';
-import { ABIL, ENEMIES, enemyScale, MAX_INV } from './data.js';
+import { ABIL, ENEMIES, AREA_ENEMIES, ANOMALIES, MODES, enemyScale, MAX_INV } from './data.js';
 import { genItem } from './items.js';
 import { themeById } from './town.js';
 import { newChar, derive, addXp, rankOf, ultOf } from './char.js';
@@ -45,31 +45,60 @@ export function refreshStats(s) {
 export const abilCd = (s, id) => ABIL[id].cd * s.stats.cdMult;
 
 // mode: 'village' (sicher, nur NPCs) oder 'dungeon' (Räume, Gänge, Gegner)
-export function createState(hour, carry = {}, mode = 'village', salt = 0, themeId = null) {
+// Anomalie und Weltereignis hängen nur von Stunde und Salt ab (alle Spieler eines Raums sehen dasselbe)
+const hash2 = (a, b, m) => ((Math.imul(a | 0, m) ^ Math.imul((b | 0) + 17, 2246822519)) >>> 0);
+export function anomalyFor(hour, salt) {
+  const h = hash2(hour, salt, 2654435761);
+  if (h % 100 >= 40) return null;
+  const keys = Object.keys(ANOMALIES);
+  return keys[(h >>> 8) % keys.length];
+}
+export function worldEventFor(hour, salt) {
+  const h = hash2(hour, salt, 1597334677);
+  const r = h % 100;
+  const id = r < 25 ? 'flut' : r < 45 ? 'elite' : null;
+  return id ? { id, at: 40 + ((h >>> 8) % 50), done: false } : null;
+}
+
+export function createState(hour, carry = {}, mode = 'village', salt = 0, themeId = null, variant = 'normal', floor = 1) {
   const rng = mulberry32((((hour * 2654435761) ^ 0x9e3779b9) ^ Math.imul(salt, 40503)) >>> 0);
   const world = mode === 'village' ? generateVillage(mulberry32(12345)) : generateDungeon(rng);
   const char = carry.char || newChar();
   // Stundengebiet gibt +25 %, Mahlzeit aus der Taverne +15 % auf Erfahrung und Gold (gilt für diesen Durchlauf)
+  const theme = mode === 'village' ? VILLAGE : (themeById(themeId) || themeForHour(hour));
+  if (!MODES[variant]) variant = 'normal';
+  if (mode !== 'dungeon') { variant = 'normal'; floor = 1; }
+  floor = Math.max(1, Math.min(999, floor | 0));
+  const areaE = AREA_ENEMIES[theme.id] || AREA_ENEMIES.wald;
+  const anomalyId = mode === 'dungeon' ? anomalyFor(hour, salt) : null;
+  const anomaly = anomalyId ? { id: anomalyId, ...ANOMALIES[anomalyId] } : null;
   const hourly = !themeId || themeId === themeForHour(hour).id;
   let bonus = mode === 'dungeon' && hourly ? 1.25 : 1;
+  if (anomaly && anomaly.reward) bonus *= anomaly.reward;
+  if (variant === 'bossjagd') bonus *= MODES.bossjagd.reward;
+  if (variant === 'endlos') bonus *= 1 + 0.15 * (floor - 1);
   if (mode === 'dungeon' && char.meal) { bonus *= 1.15; char.meal = false; }
   const stats = derive(char);
   const player = newPlayer(world, stats);
+  if (mode === 'dungeon') player.shield = player.maxHp * (stats.ward || 0) / 100;
   if (mode === 'dungeon' && carry.hp) player.hp = Math.max(1, Math.min(carry.hp, player.maxHp));
   const elvl = Math.max(1, char.level);
+  const floorLvl = variant === 'endlos' ? 2 * (floor - 1) : 0;
   const mk = (kind, sp, extra = 0) => {
     const def = ENEMIES[kind];
-    const lvl = elvl + (sp.room > 3 ? 1 : 0) + extra;
+    const lvl = elvl + (sp.room > 3 ? 1 : 0) + extra + floorLvl;
     const k = enemyScale(lvl);
-    const hp = Math.round(def.hp * k.hp);
-    return { id: nid(), kind, lvl, x: sp.x, z: sp.z, hp, maxHp: hp, dmg: def.dmg * k.dmg, xp: Math.round(def.xp * k.xp), gold: def.gold, speed: def.spd, kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room, burn: null, r: def.r, boss: def.boss || 0, phase: 1, cdA: 2.5, sumT: 8, busy: 0, expose: 0 };
+    const hp = Math.round(def.hp * k.hp * (anomaly?.hp || 1));
+    return { id: nid(), kind, lvl, x: sp.x, z: sp.z, hp, maxHp: hp, dmg: def.dmg * k.dmg * (anomaly?.dmg || 1), xp: Math.round(def.xp * k.xp), gold: def.gold, speed: def.spd * (anomaly?.spd || 1), kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room, burn: null, r: def.r, boss: def.boss || 0, phase: 1, cdA: 2.5, sumT: 8, busy: 0, expose: 0 };
   };
-  const enemies = world.enemySpawns.map((sp) => mk(sp.kind, sp));
-  if (world.miniSpawn) enemies.push(mk('waechter', world.miniSpawn));
-  if (world.bossSpawn) enemies.push(mk('wurzelkoenig', world.bossSpawn, 1));
+  // Spawn-Rollen (melee/ranged) werden je Gebiet auf eigene Gegnertypen abgebildet. Boss-Jagd: nur Mini-Boss und Endboss.
+  const enemies = variant === 'bossjagd' ? [] : world.enemySpawns.map((sp) => mk(areaE[sp.kind === 'spuckpflanze' ? 'ranged' : 'melee'], sp));
+  if (world.miniSpawn) enemies.push(mk(areaE.mini, world.miniSpawn, variant === 'bossjagd' ? 1 : 0));
+  if (world.bossSpawn) enemies.push(mk(areaE.boss, world.bossSpawn, 1));
   return {
     mode, hour, salt, rng, world, char, stats,
-    theme: mode === 'village' ? VILLAGE : (themeById(themeId) || themeForHour(hour)),
+    theme, variant, floor, areaE, anomaly, anomHp: anomaly?.hp || 1, anomDmg: anomaly?.dmg || 1, anomSpd: anomaly?.spd || 1,
+    wevent: mode === 'dungeon' ? worldEventFor(hour, salt) : null,
     bonus,
     time: 0, kills: carry.kills || 0, elvl,
     player, enemies, shots: [], eshots: [], loot: [], drops: [], zones: [], tele: [], events: [],
@@ -162,6 +191,7 @@ export function hurtPlayer(s, amount, fromX, fromZ) {
 function applyStatus(s, e, status) {
   if (status && status.burn && s.netMode === 'client' && e.net) { s.events.push({ type: 'netburn', id: e.id, t: status.burn, dmg: Math.max(1, s.stats.magDmg * 0.3) }); return; }
   if (status && status.burn) e.burn = { t: status.burn, tk: 0, dmg: Math.max(1, s.stats.magDmg * 0.3) };
+  if (status && status.slow && !(s.netMode === 'client' && e.net)) e.slow = Math.max(e.slow || 0, status.slow); // Client: Verlangsamung nur lokal sichtbar nicht möglich, Host simuliert
 }
 
 // Schaden an einem Gegner: Krit, Lebensraub, Legendäres
@@ -177,6 +207,12 @@ function damage(s, e, dmg, kx, kz, opt = {}) {
     s.events.push({ type: 'dmg', x: e.x, z: e.z, v: dmg, crit });
     if (s.stats.ls > 0 && !opt.noLeech) healPlayer(s, dmg * s.stats.ls / 100);
     return;
+  }
+  if (opt.canCrit) {
+    const st = s.stats;
+    if (st.burnHit > 0 && s.rng() * 100 < st.burnHit) applyStatus(s, e, { burn: 2 });
+    if (st.leg.has('giftzahn')) applyStatus(s, e, { burn: 3 });
+    if (st.leg.has('frostbiss')) applyStatus(s, e, { slow: 1.5 });
   }
   if (e.expose > 0) dmg *= 2;
   dmg = Math.max(1, Math.round(dmg));
@@ -292,18 +328,21 @@ function bossAct(s, e, dt, d) {
     const dx = p.x - e.x;
     const dz = p.z - e.z;
     const l = Math.hypot(dx, dz) || 1;
-    if (roll < 0.45 || (roll >= 0.8 && phase < 3)) {
+    const pat = ENEMIES[e.kind].pat || [0.45, 0.8];
+    if (roll < pat[0] || (roll >= pat[1] && phase < 3)) {
       // Aufschlag: Kreis am Zielort, danach liegt der Schwachpunkt frei
       addTele(s, { kind: 'circle', x: p.x, z: p.z, r: 2.8, t: 1.1, dmg: e.dmg * 1.6, owner: e, expose: true });
       if (phase >= 2) for (const sg of [-1, 1]) addTele(s, { kind: 'circle', x: p.x - (dz / l) * 3.6 * sg, z: p.z + (dx / l) * 3.6 * sg, r: 2.2, t: 1.3, dmg: e.dmg * 1.2 });
       e.busy = 1.6;
-    } else if (roll < 0.8) {
+    } else if (roll < pat[1]) {
       addTele(s, { kind: 'line', x: e.x, z: e.z, dx: dx / l, dz: dz / l, len: 14, w: 1.8, t: 1.0, dmg: e.dmg * 1.1 });
       e.busy = 1.4;
     } else {
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2 + e.cdA;
-        s.eshots.push({ id: nid(), x: e.x, z: e.z, vx: Math.cos(a) * 6, vz: Math.sin(a) * 6, life: 2.6, dmg: e.dmg * 0.7 });
+      const nr = ENEMIES[e.kind].ring || 14;
+      const rs = ENEMIES[e.kind].rspd || 6;
+      for (let i = 0; i < nr; i++) {
+        const a = (i / nr) * Math.PI * 2 + e.cdA;
+        s.eshots.push({ id: nid(), x: e.x, z: e.z, vx: Math.cos(a) * rs, vz: Math.sin(a) * rs, life: 2.6, dmg: e.dmg * 0.7 });
       }
       s.events.push({ type: 'spit', x: e.x, z: e.z });
       e.busy = 0.8;
@@ -312,16 +351,25 @@ function bossAct(s, e, dt, d) {
   return d < 3.2; // nah genug: nicht weiter annähern
 }
 
+// Gegner zur Laufzeit erzeugen (Beschwörung, Weltereignisse)
+function spawnEnemy(s, kind, x, z, lvl, room, o = {}) {
+  const def = ENEMIES[kind];
+  const k = enemyScale(lvl);
+  const hpM = (o.hpM || 1) * s.anomHp;
+  const hp = Math.round(def.hp * k.hp * hpM);
+  const en = { id: nid(), kind, lvl, x, z, hp, maxHp: hp, dmg: def.dmg * k.dmg * (o.dmgM || 1) * s.anomDmg, xp: Math.round(def.xp * k.xp * (o.xpM || 1)), gold: o.gold ?? def.gold, speed: def.spd * s.anomSpd, kx: 0, kz: 0, hitT: 0, shootT: 99, aggro: true, room, burn: null, r: def.r * (o.rM || 1), boss: 0, phase: 1, cdA: 0, sumT: 0, busy: 0, expose: 0, add: true };
+  if (o.elite) en.elite = true;
+  s.enemies.push(en);
+  return en;
+}
+
 function summon(s, e, n) {
   for (let i = 0; i < n; i++) {
     const a = s.rng() * Math.PI * 2;
     const x = e.x + Math.cos(a) * 2.6;
     const z = e.z + Math.sin(a) * 2.6;
     if (isSolid(s.world, x, z)) continue;
-    const def = ENEMIES.wurzling;
-    const k = enemyScale(e.lvl);
-    const hp = Math.round(def.hp * k.hp);
-    s.enemies.push({ id: nid(), kind: 'wurzling', lvl: e.lvl, x, z, hp, maxHp: hp, dmg: def.dmg * k.dmg, xp: Math.round(def.xp * k.xp * 0.5), gold: 0, speed: def.spd, kx: 0, kz: 0, hitT: 0, shootT: 99, aggro: true, room: e.room, burn: null, r: def.r, boss: 0, phase: 1, cdA: 0, sumT: 0, busy: 0, expose: 0, add: true });
+    spawnEnemy(s, s.areaE.melee, x, z, e.lvl, e.room, { xpM: 0.5, gold: 0 });
   }
   s.events.push({ type: 'summon', x: e.x, z: e.z });
 }
@@ -339,11 +387,29 @@ function useAbility(s, id, ax, az) {
     aoe(s, p.x, p.z, ab.r, dmg, ab.kn, ab.status);
     tryBreak(s, p.x, p.z, ab.r);
     s.events.push({ type: 'slam', x: p.x, z: p.z, r: ab.r, color: ab.color });
+    if (ab.healPct) healPlayer(s, p.maxHp * ab.healPct * mul);
+    if (ab.shield) p.shield = Math.max(p.shield, p.maxHp * ab.shield);
+    if (ab.haste) p.haste = ab.haste;
+  } else if (ab.kind === 'dash') {
+    // Sprung nach vorn in kleinen Schritten, stoppt vor Wänden
+    let nx = p.x, nz = p.z;
+    for (let i = 1; i <= 10; i++) {
+      const tx = p.x + ax * ab.dist * (i / 10);
+      const tz = p.z + az * ab.dist * (i / 10);
+      if (isSolid(s.world, tx, tz)) break;
+      nx = tx; nz = tz;
+    }
+    s.events.push({ type: 'fire', x: p.x, z: p.z, color: ab.color });
+    p.x = nx; p.z = nz;
+    p.invuln = Math.max(p.invuln, 0.4);
+    aoe(s, p.x, p.z, ab.r, dmg, ab.kn, ab.status);
+    s.events.push({ type: 'slam', x: p.x, z: p.z, r: ab.r, color: ab.color });
   } else if (ab.kind === 'trail') {
     p.trail = { t: ab.dur, acc: 0, id, dmg };
     s.events.push({ type: 'fire', x: p.x, z: p.z, color: ab.color });
   } else if (ab.kind === 'heal') {
     healPlayer(s, p.maxHp * ab.pct * mul);
+    if (ab.shield) p.shield = Math.max(p.shield, p.maxHp * ab.shield);
     s.events.push({ type: 'heal', x: p.x, z: p.z, color: ab.color });
   }
 }
@@ -371,9 +437,11 @@ export function killReward(s, e, remote = false) {
   const lv = addXp(c, xpGain);
   const goldN = e.gold + (s.rng() < 0.4 ? 1 : 0);
   for (let i = 0; i < goldN; i++) {
-    s.loot.push({ id: nid(), x: e.x + (s.rng() - 0.5) * 0.8, z: e.z + (s.rng() - 0.5) * 0.8, value: Math.max(1, Math.round((1 + Math.floor(e.lvl / 3)) * s.bonus)), age: 0 });
+    s.loot.push({ id: nid(), x: e.x + (s.rng() - 0.5) * 0.8, z: e.z + (s.rng() - 0.5) * 0.8, value: Math.max(1, Math.round((1 + Math.floor(e.lvl / 3)) * s.bonus * (1 + (s.stats.goldM || 0) / 100))), age: 0 });
   }
-  if (s.rng() < 0.2 + (e.room > 3 ? 0.08 : 0)) {
+  const dropP = (0.2 + (e.room > 3 ? 0.08 : 0) + (s.stats.lootM || 0) / 100) * (s.anomaly?.drop || 1);
+  if (e.elite) s.drops.push({ id: nid(), x: e.x, z: e.z, item: genItem(s.rng, e.lvl + 2, { minR: 2 }), age: 0 });
+  else if (s.rng() < dropP) {
     s.drops.push({ id: nid(), x: e.x, z: e.z, item: genItem(s.rng, e.lvl), age: 0 });
   }
   if (e.boss) {
@@ -487,7 +555,8 @@ export function step(s, inp, dt) {
     s.events.push({ type: 'roll' });
   }
 
-  const spd = CFG.speed * st.speedMult;
+  if (p.haste > 0) p.haste = Math.max(0, p.haste - dt);
+  const spd = CFG.speed * st.speedMult * (p.haste > 0 ? 1.3 : 1);
   if (p.rollT > 0) {
     p.rollT = Math.max(0, p.rollT - dt);
     p.vx = p.rx * CFG.rollSpeed;
@@ -511,7 +580,11 @@ export function step(s, inp, dt) {
   let nd = CFG.talkR;
   for (const pt of w.portals) {
     const d = Math.hypot(pt.x - p.x, pt.z - p.z);
-    if (d < nd) { nd = d; s.near = { type: 'portal', to: pt.to, label: pt.label }; }
+    if (d < nd) {
+      nd = d;
+      s.near = { type: 'portal', to: pt.to, label: pt.label };
+      if (s.variant === 'endlos' && s.cleared && pt.to === 'village') s.near = { type: 'portal', to: 'next', label: `Nächste Etage (${s.floor + 1})` };
+    }
   }
   for (const n of w.npcs) {
     const d = Math.hypot(n.x - p.x, n.z - p.z);
@@ -707,8 +780,10 @@ export function step(s, inp, dt) {
         }
       }
     }
-    e.x += (mvx * e.speed + e.kx) * dt;
-    e.z += (mvz * e.speed + e.kz) * dt;
+    const slowM = e.slow > 0 ? 0.45 : 1;
+    if (e.slow > 0) e.slow -= dt;
+    e.x += (mvx * e.speed * slowM + e.kx) * dt;
+    e.z += (mvz * e.speed * slowM + e.kz) * dt;
     const decay = Math.max(0, 1 - dt * 6);
     e.kx *= decay;
     e.kz *= decay;
@@ -777,6 +852,28 @@ export function step(s, inp, dt) {
   }
   s.eshots = ekeep;
 
+  // Weltereignis (zeitgesteuert, nur der Host/Solo erzeugt die Gegner)
+  const we = s.wevent;
+  if (we && !we.done && s.time >= we.at) {
+    we.done = true;
+    s.events.push({ type: 'worldevent', id: we.id });
+    if (s.netMode !== 'client' && !s.cleared) {
+      const n = we.id === 'flut' ? 5 : 1;
+      for (let i = 0; i < n; i++) {
+        for (let tries = 0; tries < 12; tries++) {
+          const a = s.rng() * Math.PI * 2;
+          const dist = 7 + s.rng() * 3;
+          const x = p.x + Math.cos(a) * dist, z = p.z + Math.sin(a) * dist;
+          if (isSolid(w, x, z)) continue;
+          if (we.id === 'flut') spawnEnemy(s, s.areaE.melee, x, z, s.elvl, 0, { xpM: 0.8 });
+          else spawnEnemy(s, s.areaE.melee, x, z, s.elvl + 2, 0, { hpM: 4, dmgM: 1.4, xpM: 4, gold: 6, rM: 1.3, elite: true });
+          break;
+        }
+      }
+      s.totalEnemies += n;
+    }
+  }
+
   // Tote Gegner -> Belohnung
   const alive = [];
   for (const e of s.enemies) {
@@ -788,7 +885,8 @@ export function step(s, inp, dt) {
     s.cleared = true;
     s.char.gold += Math.round(5 * s.elvl * s.bonus);
     s.char.stats.dungeons++;
-    s.events.push({ type: 'cleared' });
+    if (s.variant === 'endlos') s.char.stats.bestFloor = Math.max(s.char.stats.bestFloor || 0, s.floor);
+    s.events.push({ type: 'cleared', variant: s.variant, floor: s.floor });
   }
 
   // Gold und Gegenstände einsammeln

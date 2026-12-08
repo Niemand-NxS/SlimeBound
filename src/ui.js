@@ -1,5 +1,5 @@
 // Menüs: Charakter und Dorf-Panels (Händler, Schmiede, Magierturm, Gilde, Taverne, Portal). DOM-Schicht, keine Spiellogik.
-import { RARITY, SLOTS, SLOT_KEYS, ABIL, MAX_INV } from './game/data.js';
+import { RARITY, SLOTS, SLOT_KEYS, ABIL, MAX_INV, SLIMES, ANOMALIES } from './game/data.js';
 import { describe, itemValue } from './game/items.js';
 import { xpNeed, sizeName, ownedAbilities, rankOf, ultOf, spendPoint, equipItem, unequipItem, sellItem, setAbility, MAX_LEVEL } from './game/char.js';
 import { refreshStats } from './game/sim.js';
@@ -101,6 +101,12 @@ export function createUI(root, getState, onChange, hooks = {}) {
       }
     } else if (panel === 'mage') {
       b += '<p>Rang erhöht den Schaden bzw. die Heilung einer Fähigkeit um 25 % je Rang (max. 5). Ausrüsten im Held-Menü (I).</p>';
+      b += '<h3>Schleimfarbe</h3><p>Jede Farbe hat eigene Fähigkeiten. Beim Wechsel werden deine Plätze neu belegt (Ränge bleiben erhalten).</p>';
+      for (const [id, sl] of Object.entries(SLIMES)) {
+        const cur = c.slime === id;
+        b += `<div class="abrow"><span><b style="color:#${sl.body.toString(16).padStart(6, '0')}">■</b> ${sl.name} <small>${sl.role}</small></span>${cur ? '<small class="act">Aktiv</small>' : btn('slime|' + id, 'Wählen')}</div>`;
+      }
+      b += '<h3>Fähigkeiten</h3>';
       const ult = ultOf(c);
       for (const id of [...ownedAbilities(c), ...(ult ? [ult] : [])]) {
         const r = rankOf(c, id);
@@ -120,10 +126,10 @@ export function createUI(root, getState, onChange, hooks = {}) {
       b += `<h3>Deine Reise</h3><p>Besiegte Gegner: ${c.stats.kills} · gesäuberte Dungeons: ${c.stats.dungeons} · besiegte Endbosse: ${c.stats.bosses}</p>`;
     } else if (panel === 'portal') {
       const hr = THEMES[((hooks.hour() % THEMES.length) + THEMES.length) % THEMES.length].id;
-      b += `<p>Wähle ein Gebiet. Das Stundengebiet gibt +25 % Erfahrung und Gold.</p><div class="abrow"><span>Gruppencode <small>bis zu 4 Spieler: gleichen Code und gleiches Gebiet wählen. Leer = allein.</small></span><input id="party" maxlength="24" value="${esc(hooks.party ? hooks.party() : '')}" placeholder="z. B. freunde42"></div>`;
+      b += `<p>Wähle ein Gebiet. Das Stundengebiet gibt +25 % Erfahrung und Gold.</p><p><small>Boss-Jagd: nur Mini-Boss und Endboss, +50 % Erfahrung und Gold. Endlos: Etage um Etage, jede stärker (+15 % Belohnung je Etage), bis du fällst. Bestes Ergebnis: Etage ${c.stats.bestFloor || 0}.</small></p><div class="abrow"><span>Gruppencode <small>bis zu 4 Spieler: gleichen Code und gleiches Gebiet wählen. Leer = allein.</small></span><input id="party" maxlength="24" value="${esc(hooks.party ? hooks.party() : '')}" placeholder="z. B. freunde42"></div>`;
       for (const t of THEMES) {
         const ok = town.areaOpen(c, t.id);
-        b += `<div class="abrow"><span>${t.name}${t.id === hr ? ' <small class="act">Stundengebiet +25 %</small>' : ''}<small>${ok ? '' : ' ab Stufe ' + town.AREA_LVL[t.id]}</small></span>${btn('go|' + t.id, 'Betreten', ok)}</div>`;
+        b += `<div class="abrow"><span>${t.name}${t.id === hr ? ' <small class="act">Stundengebiet +25 %</small>' : ''}<small>${ok ? '' : ' ab Stufe ' + town.AREA_LVL[t.id]}</small></span><span>${btn('go|' + t.id, 'Betreten', ok)} ${btn('go|' + t.id + '|bossjagd', 'Boss-Jagd', ok)} ${btn('go|' + t.id + '|endlos', 'Endlos', ok)}</span></div>`;
       }
     }
     return b;
@@ -141,7 +147,7 @@ export function createUI(root, getState, onChange, hooks = {}) {
     if (!t || t.disabled) return;
     const s = getState();
     const c = s.char;
-    const [a, arg] = t.dataset.a.split('|');
+    const [a, arg, arg2] = t.dataset.a.split('|');
     const done = () => { refreshStats(s); onChange(); };
     switch (a) {
       case 'close': return toggle(false);
@@ -169,7 +175,8 @@ export function createUI(root, getState, onChange, hooks = {}) {
       case 'claim': { const r = town.claimQuest(c, +arg); if (r) { if (r.levels) { refreshStats(s); s.player.hp = s.player.maxHp; hooks.toast?.(`Stufe ${c.level}!`); } onChange(); } break; }
       case 'donate': { const r = town.donate(c, +arg); if (r === 'levelup') hooks.toast?.(`Das Dorf wächst: ${town.VILLAGE_NAMES[town.vLevel(c)]}!`); if (r) onChange(); break; }
       case 'meal': if (town.buyMeal(c)) onChange(); break;
-      case 'go': if (town.areaOpen(c, arg)) { const code = root.querySelector('#party')?.value || ''; toggle(false); hooks.travel?.(arg, code); return; } break;
+      case 'slime': if (setSlime(c, arg)) { refreshStats(s); done(); } break;
+      case 'go': if (town.areaOpen(c, arg)) { const code = root.querySelector('#party')?.value || ''; toggle(false); hooks.travel?.(arg, code, arg2 || 'normal'); return; } break;
       default: break;
     }
     render();

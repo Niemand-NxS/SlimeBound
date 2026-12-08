@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CFG, trapState } from './sim.js';
 import { T, hash } from './world.js';
-import { RARITY } from './data.js';
+import { RARITY, SLIMES, ENEMIES } from './data.js';
 
-const SLIME_BODY = 0xf2461e; // Feuerschleim (erste Farbe)
-const SLIME_CORE = 0xffa21c;
+let SLIME_BODY = 0xf2461e; // Farbe wird je Schleimfarbe gesetzt (applySlime)
+let SLIME_CORE = 0xffa21c;
 // Sattere Farben (kräftig, aber nicht neon): Sättigung anheben, Helligkeit unangetastet
 const vivid = (hex, k = 1.9) => {
   const c = new THREE.Color(hex);
@@ -74,6 +74,15 @@ export function createRenderer(parent) {
     new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true }),
   );
   core.scale.set(0.46, 0.46, 0.46);
+  let slimeKey = 'rot';
+  function applySlime(id) {
+    if (id === slimeKey || !SLIMES[id]) return;
+    slimeKey = id;
+    SLIME_BODY = SLIMES[id].body; SLIME_CORE = SLIMES[id].core;
+    shellMat.color.setHex(SLIME_BODY);
+    core.material.color.setHex(SLIME_CORE);
+    core.material.emissive.setHex(SLIME_BODY).multiplyScalar(0.3);
+  }
   core.position.y = -0.05;
   core.castShadow = true;
   pivot.add(core);
@@ -157,7 +166,8 @@ export function createRenderer(parent) {
     const g = new THREE.Group();
     const inner = new THREE.Group();
     g.add(inner);
-    if (e.kind === 'spuckpflanze') {
+    const ranged = ENEMIES[e.kind] && ENEMIES[e.kind].ai === 'ranged';
+    if (ranged) {
       part(inner, 0.35, 1.0, 0.35, theme.leaf, 0, 0.5, 0);
       part(inner, 0.9, 0.7, 0.9, theme.enemy2, 0, 1.25, 0);
       part(inner, 0.5, 0.25, 0.1, 0x2a1a16, 0, 1.1, 0.46);
@@ -170,6 +180,11 @@ export function createRenderer(parent) {
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, -0.22, 0.65, 0.48);
       part(inner, 0.17, 0.17, 0.1, 0xf4efe2, 0.22, 0.65, 0.48);
     }
+    const dr = ENEMIES[e.kind] ? ENEMIES[e.kind].r : 0.55;
+    if (!e.boss && e.r > dr * 1.1) { // Elite: größer, mit Goldkrone
+      inner.scale.setScalar(e.r / dr);
+      part(inner, 0.7, 0.14, 0.7, 0xe8b830, 0, 1.2, 0);
+    }
     if (e.boss) {
       const sc = e.r / 0.55;
       inner.scale.setScalar(sc);
@@ -179,12 +194,12 @@ export function createRenderer(parent) {
       if (e.boss === 2) part(inner, 0.9, 0.12, 0.9, 0xe8b830, 0, 1.3, 0);
     }
     const flashM = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
-    flashM.scale.set(1.05, e.kind === 'spuckpflanze' ? 1.9 : 1.2, 1.05);
-    flashM.position.y = e.kind === 'spuckpflanze' ? 0.95 : 0.6;
+    flashM.scale.set(1.05, ranged ? 1.9 : 1.2, 1.05);
+    flashM.position.y = ranged ? 0.95 : 0.6;
     flashM.visible = false;
     inner.add(flashM);
     const bar = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xd9604c }));
-    bar.position.y = e.kind === 'spuckpflanze' ? 2.15 : e.boss ? 1.6 * (e.r / 0.55) + 0.4 : 1.6;
+    bar.position.y = ranged ? 2.15 : e.boss ? 1.6 * (e.r / 0.55) + 0.4 : 1.6;
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
@@ -414,7 +429,7 @@ export function createRenderer(parent) {
   function makeRemote(r) {
     let h = 0;
     for (const ch of String(r.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const col = new THREE.Color().setHSL((h % 360) / 360, 0.8, 0.5);
+    const col = SLIMES[r.sc] ? new THREE.Color(SLIMES[r.sc].body) : new THREE.Color().setHSL((h % 360) / 360, 0.8, 0.5);
     const g = new THREE.Group();
     const pv = new THREE.Group();
     g.add(pv);
@@ -612,6 +627,7 @@ export function createRenderer(parent) {
     if (blinkT < 0) blinkT = 2 + Math.random() * 3;
     for (const e of eyes) e.scale.y = p.hp <= 2 && !p.dead ? 0.7 : blink;
     flash = Math.max(0, flash - dt * 4);
+    applySlime(state.char.slime);
     shellMat.emissive.setRGB(flash * 0.6, flash * 0.1, flash * 0.05);
 
     // NPCs wenden sich dem Spieler zu, Portale glimmen

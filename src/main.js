@@ -1,6 +1,6 @@
 import { ensureSignedIn } from './firebase/index.js';
 import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
-import { ABIL, ENEMIES } from './game/data.js';
+import { ABIL, ENEMIES, WORLD_EVENTS } from './game/data.js';
 const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
 import { xpNeed, ultOf, MAX_LEVEL } from './game/char.js';
 import { createUI } from './ui.js';
@@ -43,7 +43,7 @@ async function startNet(s) {
   if (netParam === 'off') return;
   const inDungeon = s.mode === 'dungeon';
   if (inDungeon && !partyCode) return; // Solo-Dungeon
-  const room = inDungeon ? `d_${s.theme.id}_${s.hour}_${hashStr(partyCode).toString(36)}` : 'village';
+  const room = inDungeon ? `d_${s.theme.id}_${s.variant}${s.floor}_${s.hour}_${hashStr(partyCode).toString(36)}` : 'village';
   let tr;
   const fb = initFirebase();
   if ((netParam === 'rtdb' || netParam === 'auto') && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
@@ -63,7 +63,7 @@ async function startNet(s) {
 const remoteLabels = new Map();
 let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
 const dayNow = () => Math.floor((forced !== null ? forced * 3600000 : Date.now()) / 86400000);
-const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id, code) => { partyCode = (code || '').trim().slice(0, 24); try { sessionStorage.setItem('mucoria.party', partyCode); } catch { /* egal */ } enter('dungeon', id); }, party: () => partyCode });
+const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id, code, variant) => { partyCode = (code || '').trim().slice(0, 24); try { sessionStorage.setItem('mucoria.party', partyCode); } catch { /* egal */ } enter('dungeon', id, variant || 'normal'); }, party: () => partyCode });
 let user = null;
 ensureQuests(state.char, dayNow());
 renderer.setTheme(state);
@@ -89,16 +89,20 @@ function buildLabels() {
     return { el, n };
   });
 }
-function enter(mode, themeId = null) {
+function enter(mode, themeId = null, variant = 'normal', floor = 1) {
   saveLocal(state.char);
   const carry = { char: state.char, kills: state.kills, hp: state.player.hp };
   if (mode === 'dungeon') run++;
-  state = createState(currentHour(), carry, mode, mode === 'dungeon' && partyCode ? hashStr(partyCode) : run, themeId);
+  state = createState(currentHour(), carry, mode, (mode === 'dungeon' && partyCode ? hashStr(partyCode) : run) + floor * 7919, themeId, variant, floor);
   ensureQuests(state.char, dayNow());
   renderer.setTheme(state);
   buildLabels();
   startNet(state);
-  toast(mode === 'village' ? 'Dorf auf der Himmelsinsel' : state.theme.name);
+  toast(mode === 'village' ? 'Dorf auf der Himmelsinsel' : dungeonTitle());
+}
+function dungeonTitle() {
+  const v = state.variant === 'bossjagd' ? ' – Boss-Jagd' : state.variant === 'endlos' ? ` – Endlos, Etage ${state.floor}` : '';
+  return state.theme.name + v + (state.anomaly ? ` · Anomalie: ${state.anomaly.name} (${state.anomaly.desc})` : '');
 }
 buildLabels();
 toast(state.theme.name);
@@ -179,7 +183,8 @@ function frame(now) {
   for (const ev of state.events) {
     if (ev.type === 'talk') { if (!ui.openNpc(ev.id, `${ev.name}: ${ev.text}`)) toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000); }
     else if (ev.type === 'kill') questProgress(state.char, 'kill');
-    else if (ev.type === 'cleared') { questProgress(state.char, 'clear'); toast(`Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000); }
+    else if (ev.type === 'cleared') { questProgress(state.char, 'clear'); toast(ev.variant === 'endlos' ? `Etage ${ev.floor} geschafft! Das Portal führt auf die nächste Etage.` : `Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000); }
+    else if (ev.type === 'worldevent') toast(`Ereignis: ${WORLD_EVENTS[ev.id].name} – ${WORLD_EVENTS[ev.id].text}`, 4500);
     else if (ev.type === 'dmg') dmgNumber(ev);
     else if (ev.type === 'xp') dmgNumber({ x: ev.x, z: ev.z, v: ev.v, xp: true });
     else if (ev.type === 'levelup') { toast(`Stufe ${ev.level}! Du bist gewachsen. 3 Attributpunkte (I)`, 4500); ui.refresh(); saveLocal(state.char); }
@@ -197,6 +202,7 @@ function frame(now) {
     else if (ev.type === 'invfull') toast('Inventar voll!', 2000);
   }
   if (state.travel === 'dungeon' && state.mode === 'village') { state.travel = null; ui.openPortal(); }
+  if (state.travel === 'next') { state.travel = null; enter('dungeon', state.theme.id, 'endlos', state.floor + 1); requestAnimationFrame(frame); return; }
   if (state.travel) { enter(state.travel); requestAnimationFrame(frame); return; }
 
   const p = state.player;

@@ -13,7 +13,7 @@ export function newChar(slime = 'rot', name = 'Schleim') {
     level: 1, xp: 0, points: 0, attrs: { str: 0, vit: 0, agi: 0, mag: 0 },
     inv: [], equip: { weapon: w }, gold: 0, potions: 2,
     abil: { equipped: ['feuerball', null, null], ranks: {} },
-    stats: { kills: 0, dungeons: 0, bosses: 0 },
+    stats: { kills: 0, dungeons: 0, bosses: 0, bestFloor: 0 },
     quests: { day: -1, list: [] }, village: { fund: 0 }, cosmetics: { owned: [] }, meal: false, shop: { hour: -1, bought: [] },
     updated: 0,
   };
@@ -111,7 +111,7 @@ export function sanitize(raw) {
   c.abil = { equipped: [0, 1, 2].map((i) => (ownedAbilities(c).includes(eq[i]) ? eq[i] : null)), ranks: {} };
   for (const [id, r] of Object.entries((raw.abil && raw.abil.ranks) || {})) if (ABIL[id]) c.abil.ranks[id] = clamp(r | 0, 1, 5);
   if (!c.abil.equipped.some(Boolean)) c.abil.equipped[0] = ownedAbilities(c)[0];
-  c.stats = { kills: Math.max(0, raw.stats?.kills | 0), dungeons: Math.max(0, raw.stats?.dungeons | 0), bosses: Math.max(0, raw.stats?.bosses | 0) };
+  c.stats = { kills: Math.max(0, raw.stats?.kills | 0), dungeons: Math.max(0, raw.stats?.dungeons | 0), bosses: Math.max(0, raw.stats?.bosses | 0), bestFloor: clamp(raw.stats?.bestFloor | 0, 0, 999) };
   c.meal = !!raw.meal;
   c.village = { fund: clamp(Math.floor(+raw.village?.fund || 0), 0, 9999999) };
   const own = (Array.isArray(raw.cosmetics?.owned) ? raw.cosmetics.owned : []).filter((x) => ['kristall', 'pyramide', 'krone', 'zylinder', 'helm'].includes(x));
@@ -163,5 +163,14 @@ export function setAbility(c, slot, id) {
   if (id !== null && !ownedAbilities(c).includes(id)) return false;
   if (id !== null) { const j = c.abil.equipped.indexOf(id); if (j >= 0) c.abil.equipped[j] = c.abil.equipped[slot]; }
   c.abil.equipped[slot] = id;
+  return true;
+}
+
+// Schleimfarbe wechseln (Magierturm): Fähigkeiten der neuen Farbe werden automatisch in die Plätze gelegt, Ränge bleiben erhalten
+export function setSlime(c, id) {
+  if (!SLIMES[id] || c.slime === id) return false;
+  c.slime = id;
+  const own = ownedAbilities(c);
+  c.abil.equipped = [0, 1, 2].map((i) => own[i] || null);
   return true;
 }

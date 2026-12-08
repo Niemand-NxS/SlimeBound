@@ -73,7 +73,7 @@ export class Session {
       p.offs.push(now - st.t);
       if (p.offs.length > 40) p.offs.shift();
       p.off = Math.min(...p.offs);
-      p.meta = { name: String(st.nm || '').slice(0, 16), lv: Math.max(1, Math.min(50, st.lv | 0)), hp: st.hp, mh: st.mh, sh: st.sh, ht: st.ht, g: st.g, rl: st.rl, md: st.md };
+      p.meta = { name: String(st.nm || '').slice(0, 16), lv: Math.max(1, Math.min(50, st.lv | 0)), hp: st.hp, mh: st.mh, sh: st.sh, ht: st.ht, sc: typeof st.sc === 'string' ? st.sc.slice(0, 8) : '', g: st.g, rl: st.rl, md: st.md };
       let ok = true;
       if (this.s && this.isHost()) ok = this._plausible(p, st);
       if (ok) p.buf.push({ seq: st.seq, t: st.t, x: st.x, z: st.z, vx: st.vx || 0, vz: st.vz || 0, fa: st.fa || 0 });
@@ -215,7 +215,7 @@ export class Session {
     if (this.sendT <= 0) {
       this.sendT = 1 / SEND_HZ;
       const pl = s.player;
-      this.tr.setState({ seq: ++this.seq, ps: this.predictor.seq, t: r2(now), x: r2(pl.x), z: r2(pl.z), vx: r2(pl.vx), vz: r2(pl.vz), fa: r2(Math.atan2(pl.fx, pl.fz)), hp: Math.ceil(pl.hp), mh: pl.maxHp, lv: s.char.level, nm: this.name, sh: s.char.shape, ht: s.char.hat || '', g: r2(s.stats.growth), rl: pl.rollT > 0 ? 1 : 0, md: s.mode });
+      this.tr.setState({ seq: ++this.seq, ps: this.predictor.seq, t: r2(now), x: r2(pl.x), z: r2(pl.z), vx: r2(pl.vx), vz: r2(pl.vz), fa: r2(Math.atan2(pl.fx, pl.fz)), hp: Math.ceil(pl.hp), mh: pl.maxHp, lv: s.char.level, nm: this.name, sh: s.char.shape, ht: s.char.hat || '', sc: s.char.slime, g: r2(s.stats.growth), rl: pl.rollT > 0 ? 1 : 0, md: s.mode });
     }
     // Gegner-Snapshot (Host, 10 Hz; vollständig alle 2 s oder bei Änderungen der Gruppe)
     if (s.netMode === 'host') {

@@ -99,3 +99,21 @@ Nicht getestet / ehrlich:
 - Die Host-Prüfung ist eine **Zwischenlösung**: der Host ist ein Spieler und kann cheaten; die Regeln erlauben jedem angemeldeten Spieler, den Gegner-Snapshot zu schreiben. Ein echter autoritativer Server (Cloud Run bzw. Cloud Functions, Blaze-Plan) ist nicht umgesetzt.
 - Gegner zielen bei fehlender Sichtlinie zum entfernten Spieler per Direktlauf; Truhen, Rätsel und Fallen sind pro Spieler. Stirbt der Host, frieren Gegner kurz ein, bis der nächste Spieler übernimmt. Die Gruppengrenze (4) wird nur clientseitig durchgesetzt. Kein App Check.
 - Mobil nicht auf echten Geräten getestet (nur Emulation).
+
+## Phase 6 – Inhalte (Schleimfarben, Gebiete, Modi)
+
+**Neu**
+- **6 Schleimfarben** (Rot, Blau, Grün, Lila, Gelb, Weiß), je 3 Fähigkeiten (Stufe 1/4/8) und 1 Ultimate (Stufe 15), insgesamt 24 Fähigkeiten. Wechsel im Magierturm (Fähigkeitsplätze werden neu belegt, Ränge bleiben). Neue Mechaniken: Verlangsamung (Frost), Blinkschritt, Sog (negativer Rückstoß), Tempo-Buff, Schild, Heilung durch Ultimates. Gift ist technisch ein Brand-Effekt in Grün.
+- **5 Gebiete mit eigenen Gegnern**: je Nahkämpfer, Fernkämpfer, Mini-Boss und Endboss (Werte, Angriffsmuster und Kugelringe unterscheiden sich pro Boss).
+- **Modi** im Portalplatz: Dungeon, **Boss-Jagd** (nur Mini-Boss + Endboss, +50 % EP/Gold), **Endlos** (Etage um Etage, +2 Gegnerstufen und +15 % Belohnung je Etage, bestes Ergebnis wird gespeichert). Stundengebiet (+25 %) gilt weiter.
+- **Anomalien** (Blutmond, Eisenhaut, Hetzjagd, Glücksträhne) und **Weltereignisse** (Schleimflut, Elite-Jäger mit garantierter Beute) – pro Stunde/Gruppencode deterministisch, also für alle Mitspieler gleich.
+- **Runen** (neuer Slot): Glut-, Beute-, Wächter-, Goldrune. Dazu Speer, Armbrust, 4 weitere Legendäre (Frostbiss, Giftzahn, Wurzelkrone, Lichtpanzer) und mehr Ausrüstungsnamen.
+- Mitspieler werden in ihrer Schleimfarbe dargestellt.
+
+**Tests**: `npm test` (jetzt 52 Sim-Tests + 12 Netz-Tests): Farben/Fähigkeiten, Farbwechsel, Gebietsgegner, Boss-Jagd/Endlos, Anomalien/Ereignisse, Verlangsamung, Blinkschritt, Schild/Heilung, Runen, neue Waffen.
+
+**Bekannte Probleme / Grenzen**
+- Verlangsamung wirkt nur, wenn der Host den Gegner simuliert; Treffer eines Clients auf Netz-Gegner verlangsamen nicht (nur Schaden/Brand werden gemeldet).
+- Neue Spieler starten als Rotschleim; die Farbe wählt man im Magierturm (keine Auswahl bei Charaktererstellung). Farbwechsel ist kostenlos.
+- Gebiets-Gegner teilen sich die Modelle (Farben folgen dem Gebiet); Bosse sind optisch ähnlich. Kein Sound.
+- Balancing der neuen Fähigkeiten/Gebiete ist nur per Tests auf Funktion, nicht im Langzeitspiel geprüft. Firebase-Regeln/RTDB weiterhin unverändert und live ungetestet.
