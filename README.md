@@ -133,3 +133,10 @@ Nicht getestet / ehrlich:
 
 ## Charaktererstellung
 Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schleimart und Name. Bestehende Spielstände überspringen die Auswahl; die Farbe lässt sich weiterhin im Magierturm wechseln.
+
+## Lobby und gemeinsame Dungeons (Update)
+- **Lobby** = Hauptinsel mit bis zu **5 Spielern**. Ist sie voll, wechselt man automatisch in Lobby 2, 3 … (Raum `village_N`). Die Spielerliste steht im Menü (Esc), die Anzeige „Lobby N · x/5“ ebenfalls.
+- **Dungeons ohne Gruppencode** gehören zur Lobby: Wer dasselbe Gebiet und denselben Modus wählt, trifft sich im selben Dungeon (Karte und Gegner kommen vom Host). Startet ein Lobby-Mitglied, erscheint bei den anderen ein Hinweis und im Portal-Menü der Knopf „Gruppe beitreten“. Mit Gruppencode gilt weiter: gleicher Code + gleiches Gebiet. Dungeons fassen ebenfalls 5 Spieler.
+- **Fehler behoben**: Solche Dungeons waren zuvor immer Solo, und solange das Start-/Pause-Menü offen war, wurde der Spieler nicht übertragen (unsichtbar für andere). Das Netzwerk läuft jetzt auch bei offenem Menü weiter (die Welt pausiert lokal; im Mehrspielermodus läuft sie für andere weiter).
+- Die Dungeon-Karte ist je Lobby und Stunde identisch (kein Neuwürfeln pro Besuch); mit Gruppencode ebenso.
+- Tests: `npm test` (14 Netzwerk-Tests inkl. Lobby voll → zweite Lobby, „Gruppe beitreten“-Nachricht), `node test/lobby-tabs.mjs` und `node test/two-tabs.mjs` (zwei echte Browser-Tabs). **Nicht getestet**: Lobby-Wechsel mit 6 echten Clients und der Firebase-RTDB-Pfad live (Sandbox erreicht Firebase nicht).

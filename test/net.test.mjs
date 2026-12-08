@@ -217,23 +217,42 @@ await test('Datenverlust und Verzögerung: Zustand bleibt konsistent', async () 
   assert.ok(Math.hypot(seen.x - b.s.player.x, seen.z - b.s.player.z) < 3, 'bei 80 ms Verzögerung und 20 % Verlust nah dran');
 });
 
-await test('Maximal 4 Spieler pro Raum', async () => {
+await test('Maximal 5 Spieler pro Raum', async () => {
   const w = new World();
-  for (const u of ['a', 'b', 'c', 'd']) await w.add(u);
-  const e = await w.add('e');
+  for (const u of ['a', 'b', 'c', 'd', 'e']) await w.add(u);
+  const e = await w.add('f');
   w.tick(30);
   assert.equal(e.ses.active().length, MAX_PLAYERS - 1);
-  assert.equal(w.nodes[0].ses.active().length, 3);
+  assert.equal(w.nodes[0].ses.active().length, 4);
   assert.equal(e.ses.full, true);
-  assert.equal(w.nodes[0].ses.peers.has('e'), false, 'Fünfter wird nicht aufgenommen');
+  assert.equal(w.nodes[0].ses.peers.has('f'), false, 'Sechster wird nicht aufgenommen');
 });
 
-await test('Hauptinsel (Dorf): deutlich mehr als 4 Spieler gleichzeitig sichtbar', async () => {
+await test('Lobby: 5 Spieler sehen sich gegenseitig, 6. wird abgewiesen und kann in eine zweite Lobby', async () => {
   const w = new World();
-  for (let i = 0; i < 8; i++) await w.add('p' + i, { mode: 'village', room: 'village', x: 20 + i, z: 20 });
+  for (let i = 0; i < 5; i++) await w.add('p' + i, { mode: 'village', room: 'village_1', x: 20 + i, z: 20 });
+  const six = await w.add('p5', { mode: 'village', room: 'village_1' });
   w.tick(60);
-  for (const nd of w.nodes) assert.equal(nd.ses.active().length, 7);
-  assert.equal(w.nodes[7].ses.full, false);
+  for (const nd of w.nodes.slice(0, 5)) assert.equal(nd.ses.active().length, 4);
+  assert.equal(six.ses.full, true);
+  six.ses.leave();
+  const two = await w.add('p6', { mode: 'village', room: 'village_2' });
+  w.tick(30);
+  assert.equal(two.ses.full, false);
+  assert.equal(two.ses.active().length, 0);
+});
+
+await test('Lobby-Gruppe: Dungeon-Start wird den Lobby-Mitgliedern gemeldet, Spielerliste zeigt Namen', async () => {
+  const w = new World();
+  const a = await w.add('a', { mode: 'village', room: 'village_1' });
+  const b = await w.add('b', { mode: 'village', room: 'village_1', x: 22 });
+  let got = null;
+  b.ses.onGo = (g) => { got = g; };
+  w.tick(30);
+  a.ses.tr.sendMsg({ t: 'go', theme: 'glut', variant: 'bossjagd', name: 'Anna' });
+  w.tick(5);
+  assert.deepEqual(got, { name: 'Anna', theme: 'glut', variant: 'bossjagd' });
+  assert.deepEqual(b.ses.roster().map((r) => r.name), ['a']);
 });
 
 console.log(`\n${ok} Netzwerk-Tests bestanden`);

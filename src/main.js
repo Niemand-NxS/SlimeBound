@@ -4,7 +4,7 @@ import { ABIL, ENEMIES, WORLD_EVENTS, SLIMES } from './game/data.js';
 const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
 import { xpNeed, ultOf, MAX_LEVEL, createChar } from './game/char.js';
 import { createUI } from './ui.js';
-import { ensureQuests, questProgress } from './game/town.js';
+import { ensureQuests, questProgress, themeById } from './game/town.js';
 import { Session } from './net/session.js';
 import { BroadcastTransport, RtdbTransport } from './net/transport.js';
 import { initFirebase } from './firebase/index.js';
@@ -40,8 +40,9 @@ function applySettings() {
   $('help').style.display = +settings.help ? 'block' : 'none';
   $('dmg').style.display = +settings.dmg ? '' : 'none';
 }
+let menuStarted = false;
 function showMenu(v, started = true) {
-  menuOpen = v;
+  menuOpen = v; menuStarted = started;
   document.body.classList.toggle('menu', v);
   $('start').style.display = v ? 'flex' : 'none';
   if (!v) return;
@@ -50,6 +51,8 @@ function showMenu(v, started = true) {
   $('startmain').querySelector('[data-m=play]').textContent = started ? 'Weiter' : 'Spielen';
   $('tovillage').hidden = !started || state.mode === 'village';
   const c = state.char;
+  const ro = netSession ? netSession.roster() : [];
+  $('plist').innerHTML = (netSession ? `<b>${state.mode === 'village' ? 'Lobby ' + lobbyN : 'Gruppe'}</b>: ` + [`${c.name} (du)`, ...ro.map((r) => `${r.name} · Stufe ${r.lv}`)].join(' · ') : '');
   $('stats').textContent = `${c.name} · Stufe ${c.level} · Gold ${c.gold} · Besiegt ${state.kills}` + (state.mode === 'village' ? '' : ` · Gegner übrig ${state.enemies.length}`);
   $('theme').textContent = state.mode === 'village' ? `Dorf · Portal führt nach: ${themeForHour(currentHour()).name}` : state.theme.name + (state.variant === 'bossjagd' ? ' · Boss-Jagd' : state.variant === 'endlos' ? ` · Endlos, Etage ${state.floor}` : '') + (state.anomaly ? ` · Anomalie: ${state.anomaly.name}` : '');
 }
@@ -96,6 +99,7 @@ $('start').addEventListener('change', () => {
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* egal */ }
   applySettings();
 });
+setInterval(() => { if (menuOpen && !$('startmain').hidden) showMenu(true, menuStarted); }, 1500);
 $('pausebtn').addEventListener('click', () => { if (!menuOpen) showMenu(true); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.isOpen()) showMenu(!menuOpen); });
 
@@ -108,13 +112,18 @@ let netSession = null;
 let partyCode = '';
 try { partyCode = sessionStorage.getItem('mucoria.party') || ''; } catch { /* privat */ }
 const hashStr = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+let lobbyN = 1;
+try { lobbyN = Math.max(1, parseInt(sessionStorage.getItem('mucoria.lobby') || '1', 10) || 1); } catch { /* egal */ }
+let lastGo = null; // zuletzt in der Lobby gestarteter Dungeon eines Mitspielers
 async function startNet(s) {
   if (netSession) { try { netSession.leave(); } catch { /* egal */ } netSession = null; }
   s.netMode = null;
   if (netParam === 'off') return;
   const inDungeon = s.mode === 'dungeon';
-  if (inDungeon && !partyCode) return; // Solo-Dungeon
-  const room = inDungeon ? `d_${s.theme.id}_${s.variant}${s.floor}_${s.hour}_${hashStr(partyCode).toString(36)}` : 'village';
+  // Lobby (Hauptinsel) hat bis zu 5 Spieler, danach springt man in die nächste Lobby. Ohne Gruppencode ist der Dungeon-Raum an die Lobby gebunden.
+  const room = inDungeon
+    ? `d_${partyCode ? 'c' + hashStr(partyCode).toString(36) : 'L' + lobbyN}_${s.theme.id}_${s.variant}${s.floor}_${s.hour}`
+    : `village_${lobbyN}`;
   let tr;
   const fb = initFirebase();
   if ((netParam === 'rtdb' || netParam === 'auto') && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
@@ -129,12 +138,18 @@ async function startNet(s) {
   }
   if (state !== s) { ses.leave(); return; } // inzwischen woanders
   netSession = ses;
-  setTimeout(() => { if (netSession === ses && ses.full) { toast('Raum voll – du spielst allein'); ses.leave(); netSession = null; s.netMode = null; } }, 3200);
+  ses.onGo = (g) => { lastGo = { ...g, at: Date.now() }; if (state.mode === 'village') toast(`${g.name} startet ${themeById(g.theme)?.name || 'einen Dungeon'}${g.variant === 'bossjagd' ? ' (Boss-Jagd)' : g.variant === 'endlos' ? ' (Endlos)' : ''} – im Portal-Menü kannst du beitreten.`, 5000); };
+  setTimeout(() => {
+    if (netSession !== ses || !ses.full) return;
+    ses.leave(); netSession = null; s.netMode = null;
+    if (!inDungeon && lobbyN < 40) { lobbyN++; try { sessionStorage.setItem('mucoria.lobby', String(lobbyN)); } catch { /* egal */ } toast(`Lobby voll – du bist jetzt in Lobby ${lobbyN}`); startNet(s); }
+    else toast('Gruppe voll – du spielst allein');
+  }, 3200);
 }
 const remoteLabels = new Map();
 let state = createState(currentHour(), { char: loadLocal() }, params.get('start') === 'dungeon' ? 'dungeon' : 'village', 0);
 const dayNow = () => Math.floor((forced !== null ? forced * 3600000 : Date.now()) / 86400000);
-const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id, code, variant) => { partyCode = (code || '').trim().slice(0, 24); try { sessionStorage.setItem('mucoria.party', partyCode); } catch { /* egal */ } enter('dungeon', id, variant || 'normal'); }, party: () => partyCode });
+const ui = createUI($('ui'), () => state, () => { saveLocal(state.char); }, { hour: () => currentHour(), toast: (t) => toast(t), travel: (id, code, variant) => { try { if (netSession && !code.trim() && netParam !== 'off') netSession.tr.sendMsg({ t: 'go', theme: id, variant: variant || 'normal', name: state.char.name }); } catch { /* egal */ } partyCode = (code || '').trim().slice(0, 24); try { sessionStorage.setItem('mucoria.party', partyCode); } catch { /* egal */ } enter('dungeon', id, variant || 'normal'); }, party: () => partyCode, groupGo: () => (lastGo && Date.now() - lastGo.at < 600000 && state.mode === 'village' ? lastGo : null) });
 let user = null;
 ensureQuests(state.char, dayNow());
 renderer.setTheme(state);
@@ -164,7 +179,7 @@ function enter(mode, themeId = null, variant = 'normal', floor = 1) {
   saveLocal(state.char);
   const carry = { char: state.char, kills: state.kills, hp: state.player.hp };
   if (mode === 'dungeon') run++;
-  state = createState(currentHour(), carry, mode, (mode === 'dungeon' && partyCode ? hashStr(partyCode) : run) + floor * 7919, themeId, variant, floor);
+  state = createState(currentHour(), carry, mode, (mode === 'dungeon' ? (partyCode ? hashStr(partyCode) : netParam === 'off' ? run : hashStr('L' + lobbyN)) : run) + floor * 7919, themeId, variant, floor);
   ensureQuests(state.char, dayNow());
   renderer.setTheme(state);
   buildLabels();
@@ -233,7 +248,11 @@ function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
   acc += dt;
-  if (menuOpen) { acc = 0; $('vignette').style.opacity = 0; renderer.render(state, dt); requestAnimationFrame(frame); return; }
+  if (menuOpen) { // Menü offen: Welt pausiert lokal, Netzwerk läuft weiter (man bleibt in der Lobby sichtbar)
+    acc = 0; $('vignette').style.opacity = 0;
+    if (netSession) netSession.update(state, dt);
+    renderer.render(state, dt); requestAnimationFrame(frame); return;
+  }
   $('vignette').style.opacity = state.mode === 'dungeon' ? settings.vig : 0;
 
   const inp = input.read(renderer.screenToGround, state.player);
@@ -326,7 +345,7 @@ function frame(now) {
   if (netSession) {
     netSession.update(state, dt);
     const n = netSession.active().length;
-    $('net').textContent = n ? `Online · ${n + 1} Spieler${state.netMode ? ' · ' + (state.netMode === 'host' ? 'Host' : 'Mitspieler') : ''}` : 'Online · allein';
+    $('net').textContent = state.mode === 'village' ? `Lobby ${lobbyN} · ${n + 1}/5 Spieler online` : `Gruppe ${n + 1}/5${state.netMode ? ' · ' + (state.netMode === 'host' ? 'Host' : 'Mitspieler') : ''}`;
   }
   const rl = state.remotes || [];
   for (const r of rl) {

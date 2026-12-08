@@ -7,7 +7,7 @@ const ctx = await b.newContext({ viewport: { width: 960, height: 600 } });
 const A = await ctx.newPage(); const B = await ctx.newPage();
 const errs = [];
 for (const p of [A, B]) { p.on('pageerror', (e) => errs.push(String(e))); }
-await A.goto(base + '?net=broadcast&h=0'); await B.goto(base + '?net=broadcast&h=0');
+await A.goto(base + '?net=broadcast&h=0&menu=off'); await B.goto(base + '?net=broadcast&h=0&menu=off');
 const until = (p, fn, arg, ms = 30000) => p.waitForFunction(fn, arg, { timeout: ms, polling: 250 });
 await until(A, () => (window.__mucoria.state.remotes || []).length === 1);
 await until(B, () => (window.__mucoria.state.remotes || []).length === 1);
