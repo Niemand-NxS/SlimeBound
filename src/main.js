@@ -72,7 +72,10 @@ function showCreate() {
   $('create').style.display = 'flex';
   pick = null;
   $('cgo').disabled = true;
-  $('cname').value = state.char.name === 'Schleim' ? '' : state.char.name;
+  // Mit NxS-HUB-Konto angemeldet (gleiche Domain): Kontoname als Vorschlag
+  let hubName = '';
+  try { hubName = (JSON.parse(localStorage.getItem('nxs_auth') || 'null') || {}).name || ''; } catch { /* kein Konto */ }
+  $('cname').value = state.char.name === 'Schleim' ? hubName : state.char.name;
   $('cards').innerHTML = Object.entries(SLIMES).map(([id, sl]) => {
     const hex = (n) => '#' + n.toString(16).padStart(6, '0');
     const ab = sl.abil.map((a) => ABIL[a].name).join(' · ');
