@@ -1,6 +1,7 @@
 // Persistenz: localStorage (immer) + Firestore players/{uid} (wenn angemeldet). Fehler brechen das Spiel nie ab.
 import { sanitize, newChar } from './game/char.js';
 import { initFirebase } from './firebase/index.js';
+import './nxl.js';
 
 const KEY = 'mucoria.char.v1';
 
@@ -12,7 +13,15 @@ export function loadLocal() {
 }
 
 export function saveLocal(c) {
-  try { c.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(c)); return true; } catch { return false; }
+  try { c.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(c)); } catch { return false; }
+  hubSync(c);
+  return true;
+}
+
+// Fortschritt ans NxS-HUB-Konto melden (nur wenn ein HUB-Konto vorhanden ist oder das Spiel über den HUB geöffnet wurde)
+function hubSync(c) {
+  if (!c.created || !globalThis.NXL) return;
+  globalThis.NXL.syncSoon('mucoria', () => ({ name: c.name, level: c.level, gold: c.gold, slime: c.slime, stats: c.stats }));
 }
 
 // Zwischenlösung: validierte Client-Schreibzugriffe (siehe firestore.rules). Endgültig gehört das in Cloud Functions.
