@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CFG, trapState } from './sim.js';
 import { T, hash } from './world.js';
 import { RARITY, SLIMES, ENEMIES } from './data.js';
+import { buildEnemyModel } from './enemymodels.js';
 
 let SLIME_BODY = 0xf2461e; // Farbe wird je Schleimfarbe gesetzt (applySlime)
 let SLIME_CORE = 0xffa21c;
@@ -167,7 +168,8 @@ export function createRenderer(parent) {
     const inner = new THREE.Group();
     g.add(inner);
     const ranged = ENEMIES[e.kind] && ENEMIES[e.kind].ai === 'ranged';
-    if (ranged) {
+    const mh = buildEnemyModel(e.kind, theme, part, shade, inner);
+    if (mh) { /* eigenes Modell */ } else if (ranged) {
       part(inner, 0.35, 1.0, 0.35, theme.leaf, 0, 0.5, 0);
       part(inner, 0.9, 0.7, 0.9, theme.enemy2, 0, 1.25, 0);
       part(inner, 0.5, 0.25, 0.1, 0x2a1a16, 0, 1.1, 0.46);
@@ -194,12 +196,13 @@ export function createRenderer(parent) {
       if (e.boss === 2) part(inner, 0.9, 0.12, 0.9, 0xe8b830, 0, 1.3, 0);
     }
     const flashM = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
-    flashM.scale.set(1.05, ranged ? 1.9 : 1.2, 1.05);
-    flashM.position.y = ranged ? 0.95 : 0.6;
+    const hh = mh || (ranged ? 1.9 : 1.2);
+    flashM.scale.set(1.15, hh, 1.15);
+    flashM.position.y = hh / 2;
     flashM.visible = false;
     inner.add(flashM);
     const bar = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color: 0xd9604c }));
-    bar.position.y = ranged ? 2.15 : e.boss ? 1.6 * (e.r / 0.55) + 0.4 : 1.6;
+    bar.position.y = e.boss ? 1.6 * (e.r / 0.55) + 0.4 : (mh || (ranged ? 1.9 : 1.2)) + 0.3;
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
@@ -529,6 +532,9 @@ export function createRenderer(parent) {
           const a = Math.atan2(ev.dx, ev.dz) + (Math.random() - 0.5) * 1.8;
           spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
         }
+        break;
+      case 'windup': // Brecher macht sich bereit zum Ansturm: Staub und rote Funken
+        burst(ev.x, ev.z, 10, [0xc8b090, 0xd9573a], 2.5, 1.2, 0.16, 0.5, 0.3);
         break;
       case 'slam': {
         spring.sy = 0.5; spring.v = 0; shake = Math.max(shake, 0.3);

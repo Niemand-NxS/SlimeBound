@@ -144,7 +144,8 @@ export function generateDungeon(rng) {
         z = r.z + 1.5 + rng() * (r.h - 3);
         tries++;
       } while (tries < 20 && (isSolid(w, x, z) || w.props.some((p) => Math.hypot(p.x + 0.5 - x, p.z + 0.5 - z) < 1.6)));
-      w.enemySpawns.push({ kind: rng() < 0.3 ? 'spuckpflanze' : 'wurzling', x, z, room: idx });
+      const kr = rng(); // 30 % Schütze, 25 % Brecher, Rest Läufer
+      w.enemySpawns.push({ kind: kr < 0.3 ? 'spuckpflanze' : kr < 0.55 ? 'brute' : 'wurzling', x, z, room: idx });
     }
   });
 

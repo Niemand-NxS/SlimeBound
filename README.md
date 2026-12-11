@@ -140,3 +140,9 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **Fehler behoben**: Solche Dungeons waren zuvor immer Solo, und solange das Start-/Pause-Menü offen war, wurde der Spieler nicht übertragen (unsichtbar für andere). Das Netzwerk läuft jetzt auch bei offenem Menü weiter (die Welt pausiert lokal; im Mehrspielermodus läuft sie für andere weiter).
 - Die Dungeon-Karte ist je Lobby und Stunde identisch (kein Neuwürfeln pro Besuch); mit Gruppencode ebenso.
 - Tests: `npm test` (14 Netzwerk-Tests inkl. Lobby voll → zweite Lobby, „Gruppe beitreten“-Nachricht), `node test/lobby-tabs.mjs` und `node test/two-tabs.mjs` (zwei echte Browser-Tabs). **Nicht getestet**: Lobby-Wechsel mit 6 echten Clients und der Firebase-RTDB-Pfad live (Sandbox erreicht Firebase nicht).
+
+## Drei Gegnerarten pro Dungeon
+- Jedes der 5 Gebiete hat jetzt **Läufer, Schütze und Brecher** mit eigener Voxel-Silhouette (`src/game/enemymodels.js`): z. B. Wurzelkrabbler / Blütenschütze / Borkeneber (Wald), Kristallkäfer / Splitterkern / Kristallrammer, Aschekrieger / Funkenwicht / Lavabulle, Sandgeist / Runenkultist / Steinskarabäus, Schattenläufer / Seelenflüsterer / Schattenhetzer.
+- **Brecher** greifen mit Ansturm an: kurzes Aufbäumen (Staub und Funken als Warnung), dann Sturmlauf mit 1,5-fachem Schaden, danach kurz benommen.
+- Verteilung beim Erzeugen: 30 % Schütze, 25 % Brecher, Rest Läufer. Bosse behalten ihr bisheriges Modell.
+- Übersicht pro Gebiet: `docs/screenshots/gegner-*.png`. Grenze: Der Ansturm-Zustand wird nicht über das Netz gesendet; Mitspieler (Clients) sehen den Sturmlauf nur als schnelle Bewegung, die Aufbäum-Warnung als Staubeffekt.

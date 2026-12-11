@@ -93,7 +93,7 @@ export function createState(hour, carry = {}, mode = 'village', salt = 0, themeI
     return { id: nid(), kind, lvl, x: sp.x, z: sp.z, hp, maxHp: hp, dmg: def.dmg * k.dmg * (anomaly?.dmg || 1), xp: Math.round(def.xp * k.xp), gold: def.gold, speed: def.spd * (anomaly?.spd || 1), kx: 0, kz: 0, hitT: 0, shootT: 1 + rng() * 1.5, aggro: false, room: sp.room, burn: null, r: def.r, boss: def.boss || 0, phase: 1, cdA: 2.5, sumT: 8, busy: 0, expose: 0 };
   };
   // Spawn-Rollen (melee/ranged) werden je Gebiet auf eigene Gegnertypen abgebildet. Boss-Jagd: nur Mini-Boss und Endboss.
-  const enemies = variant === 'bossjagd' ? [] : world.enemySpawns.map((sp) => mk(areaE[sp.kind === 'spuckpflanze' ? 'ranged' : 'melee'], sp));
+  const enemies = variant === 'bossjagd' ? [] : world.enemySpawns.map((sp) => mk(areaE[sp.kind === 'spuckpflanze' ? 'ranged' : sp.kind === 'brute' ? 'brute' : 'melee'], sp));
   if (world.miniSpawn) enemies.push(mk(areaE.mini, world.miniSpawn, variant === 'bossjagd' ? 1 : 0));
   if (world.bossSpawn) enemies.push(mk(areaE.boss, world.bossSpawn, 1));
   return {
@@ -778,6 +778,23 @@ export function step(s, inp, dt) {
       mvx = ddx / dd;
       mvz = ddz / dd;
       if (e.boss && bossAct(s, e, dt, d)) { mvx = 0; mvz = 0; }
+      if (ENEMIES[e.kind].ai === 'brute') {
+        // Ansturm: erst kurz aufbäumen (Warnung), dann schneller Sturmlauf in die gemerkte Richtung, danach Erholung
+        e.chCd = (e.chCd || 0) - dt;
+        if (e.chS === 1) {
+          mvx = 0; mvz = 0; e.chT -= dt;
+          if (e.chT <= 0) { e.chS = 2; e.chT = 0.55; }
+        } else if (e.chS === 2) {
+          mvx = e.chx; mvz = e.chz; e.chT -= dt;
+          if (e.chT <= 0 || isSolid(w, e.x + e.chx * 0.8, e.z + e.chz * 0.8)) { e.chS = 3; e.chT = 0.7; }
+        } else if (e.chS === 3) {
+          mvx = 0; mvz = 0; e.chT -= dt; // benommen
+          if (e.chT <= 0) { e.chS = 0; e.chCd = 2.2; }
+        } else if (seen && d < 7.5 && d > 2 && e.chCd <= 0) {
+          e.chS = 1; e.chT = 0.65; e.chx = dx / d; e.chz = dz / d; e.busy = 0.65;
+          s.events.push({ type: 'windup', x: e.x, z: e.z });
+        }
+      }
       if (ENEMIES[e.kind].ai === 'ranged' && seen) {
         if (d < 5) { mvx = -dx / d; mvz = -dz / d; } else if (d < 8) { mvx = (-dz / d) * 0.6; mvz = (dx / d) * 0.6; }
         e.shootT -= dt;
@@ -791,14 +808,15 @@ export function step(s, inp, dt) {
     }
     const slowM = e.slow > 0 ? 0.45 : 1;
     if (e.slow > 0) e.slow -= dt;
-    e.x += (mvx * e.speed * slowM + e.kx) * dt;
-    e.z += (mvz * e.speed * slowM + e.kz) * dt;
+    const chM = e.chS === 2 ? 3.6 : 1; // Sturmlauf
+    e.x += (mvx * e.speed * slowM * chM + e.kx) * dt;
+    e.z += (mvz * e.speed * slowM * chM + e.kz) * dt;
     const decay = Math.max(0, 1 - dt * 6);
     e.kx *= decay;
     e.kz *= decay;
     e.hitT = Math.max(0, e.hitT - dt);
     resolve(s, e, rad(e));
-    if (Math.hypot(p.x - e.x, p.z - e.z) < CFG.playerR + rad(e)) hurtPlayer(s, e.dmg, e.x, e.z);
+    if (Math.hypot(p.x - e.x, p.z - e.z) < CFG.playerR + rad(e)) hurtPlayer(s, e.dmg * (e.chS === 2 ? 1.5 : 1), e.x, e.z);
     for (const o of s.others) {
       if (o.alive === false || Math.hypot(o.x - e.x, o.z - e.z) >= CFG.playerR + rad(e)) continue;
       e.hc = e.hc || {};

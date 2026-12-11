@@ -790,4 +790,37 @@ test('Charaktererstellung: neuer Charakter ist nicht angelegt, Wahl setzt Schlei
   assert.equal(sanitize(old).created, true, 'alte Spielstände überspringen die Auswahl');
 });
 
+import { buildEnemyModel } from '../src/game/enemymodels.js';
+test('Drei Gegnerarten je Gebiet (Läufer, Schütze, Brecher) mit eigenem Modell', () => {
+  for (const t of THEMES) {
+    const a = AREA_ENEMIES[t.id];
+    assert.deepEqual([ENEMIES[a.melee].ai, ENEMIES[a.ranged].ai, ENEMIES[a.brute].ai], ['melee', 'ranged', 'brute']);
+    const s = createState(1, {}, 'dungeon', 2, t.id);
+    for (const r of ['melee', 'ranged', 'brute']) assert.ok(s.enemies.some((e) => e.kind === a[r]), `${t.id} ${r}`);
+    for (const r of ['melee', 'ranged', 'brute']) {
+      const parts = []; const P = (g, w, h, d, c, x, y, z) => parts.push([w, h, d, c, x, y, z]);
+      const h = buildEnemyModel(a[r], t, P, (c) => c, null);
+      assert.ok(h > 0.9 && parts.length >= 8, `${a[r]} hat ein eigenes Modell`);
+    }
+  }
+});
+test('Brecher: Aufbäumen, Sturmlauf mit mehr Tempo, danach benommen', () => {
+  const s = arena();
+  const e = enemy(1, 26, 20, 999);
+  e.kind = 'borkeneber'; e.aggro = true; e.speed = 2.3; e.r = 0.75; e.dmg = 1;
+  s.enemies = [e]; s.totalEnemies = 1;
+  s.player.x = 20; s.player.z = 20; s.player.invuln = 1e9;
+  step(s, idle, DT);
+  assert.equal(e.chS, 1, 'Aufbäumen');
+  const x0 = e.x;
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  assert.ok(Math.abs(e.x - x0) < 0.2, 'steht beim Aufbäumen');
+  const xs = [];
+  for (let i = 0; i < 28; i++) { step(s, idle, DT); xs.push(e.x); }
+  assert.equal(e.chS, 2);
+  assert.ok(x0 - xs[xs.length - 1] > 3, 'schneller Sturmlauf');
+  for (let i = 0; i < 40; i++) step(s, idle, DT);
+  assert.equal(e.chS, 3, 'danach benommen');
+});
+
 console.log(`\n${ok} Tests bestanden`);

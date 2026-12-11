@@ -107,36 +107,41 @@ export const ABIL = {
 export const ENEMIES = {
   wurzling: { name: 'Wurzling', ai: 'melee', hp: 14, spd: 2.8, dmg: 3, r: 0.55, xp: 6, gold: 1 },
   spuckpflanze: { name: 'Spuckpflanze', ai: 'ranged', hp: 9, spd: 2.0, dmg: 3, r: 0.55, xp: 8, gold: 1 },
+  borkeneber: { name: 'Borkeneber', ai: 'brute', hp: 30, spd: 2.3, dmg: 5, r: 0.75, xp: 11, gold: 2 },
   waechter: { name: 'Wurzelwächter', ai: 'boss', boss: 1, hp: 90, spd: 2.2, dmg: 6, r: 0.95, xp: 60, gold: 6 },
   wurzelkoenig: { name: 'Der Alte Wurzelkönig', ai: 'boss', boss: 2, hp: 260, spd: 1.8, dmg: 9, r: 1.5, xp: 220, gold: 25 },
   // Kristallhöhlen: schnelle Käfer, Splitterschützen, Linien-Angriffe
   kristallkaefer: { name: 'Kristallkäfer', ai: 'melee', hp: 18, spd: 3.6, dmg: 4, r: 0.5, xp: 8, gold: 1 },
   splitterschuetze: { name: 'Splitterschütze', ai: 'ranged', hp: 11, spd: 2.2, dmg: 4, r: 0.55, xp: 10, gold: 2 },
+  kristallrammer: { name: 'Kristallrammer', ai: 'brute', hp: 38, spd: 2.4, dmg: 7, r: 0.8, xp: 14, gold: 2 },
   kristallgolem: { name: 'Kristallgolem', ai: 'boss', boss: 1, hp: 120, spd: 2.0, dmg: 8, r: 1.0, xp: 80, gold: 8, pat: [0.3, 0.7], ring: 10 },
   kristallfuerst: { name: 'Der Kristallfürst', ai: 'boss', boss: 2, hp: 340, spd: 2.0, dmg: 11, r: 1.5, xp: 300, gold: 32, pat: [0.25, 0.65], ring: 18, rspd: 7 },
   // Glutkluft: zähe Krieger, feuerspeiende Schützen, viele Kugeln
   aschekrieger: { name: 'Aschekrieger', ai: 'melee', hp: 28, spd: 2.6, dmg: 6, r: 0.6, xp: 12, gold: 2 },
   funkenwerfer: { name: 'Funkenwerfer', ai: 'ranged', hp: 14, spd: 2.2, dmg: 6, r: 0.55, xp: 14, gold: 2 },
+  lavabulle: { name: 'Lavabulle', ai: 'brute', hp: 55, spd: 2.3, dmg: 10, r: 0.85, xp: 20, gold: 3 },
   schlackenbrecher: { name: 'Schlackenbrecher', ai: 'boss', boss: 1, hp: 170, spd: 2.1, dmg: 11, r: 1.05, xp: 110, gold: 10, pat: [0.35, 0.6], ring: 14 },
   magmatitan: { name: 'Der Magmatitan', ai: 'boss', boss: 2, hp: 460, spd: 1.7, dmg: 15, r: 1.7, xp: 420, gold: 42, pat: [0.35, 0.55], ring: 22, rspd: 6.5 },
   // Vergessener Tempel: Steinwächter mit viel Leben, Kultisten, viele Aufschläge
   sandgeist: { name: 'Sandgeist', ai: 'melee', hp: 36, spd: 2.4, dmg: 8, r: 0.6, xp: 16, gold: 3 },
   runenkultist: { name: 'Runenkultist', ai: 'ranged', hp: 18, spd: 2.4, dmg: 8, r: 0.55, xp: 18, gold: 3 },
+  steinskarabaeus: { name: 'Steinskarabäus', ai: 'brute', hp: 68, spd: 2.4, dmg: 13, r: 0.8, xp: 26, gold: 4 },
   tempelhueter: { name: 'Tempelhüter', ai: 'boss', boss: 1, hp: 230, spd: 2.0, dmg: 14, r: 1.05, xp: 150, gold: 12, pat: [0.6, 0.85], ring: 12 },
   sonnenpharao: { name: 'Der Sonnenpharao', ai: 'boss', boss: 2, hp: 600, spd: 1.8, dmg: 19, r: 1.6, xp: 560, gold: 55, pat: [0.6, 0.85], ring: 16, rspd: 6 },
   // Schattenreich: flinke Läufer, Seelenflüsterer, schnelle Kugelringe
   schattenlaeufer: { name: 'Schattenläufer', ai: 'melee', hp: 40, spd: 3.9, dmg: 10, r: 0.5, xp: 20, gold: 3 },
   seelenfluesterer: { name: 'Seelenflüsterer', ai: 'ranged', hp: 22, spd: 2.6, dmg: 10, r: 0.55, xp: 22, gold: 4 },
+  schattenhetzer: { name: 'Schattenhetzer', ai: 'brute', hp: 76, spd: 2.8, dmg: 16, r: 0.75, xp: 32, gold: 5 },
   albtraumritter: { name: 'Albtraumritter', ai: 'boss', boss: 1, hp: 300, spd: 2.6, dmg: 17, r: 1.0, xp: 200, gold: 15, pat: [0.3, 0.7], ring: 12 },
   schattenregent: { name: 'Der Schattenregent', ai: 'boss', boss: 2, hp: 780, spd: 2.2, dmg: 24, r: 1.6, xp: 760, gold: 70, pat: [0.25, 0.6], ring: 24, rspd: 8 },
 };
-// Rollen je Gebiet: melee / ranged (normale Gegner), mini (Mini-Boss), boss (Endboss)
+// Rollen je Gebiet: melee (Läufer) / ranged (Schütze) / brute (Brecher, greift mit Ansturm an), mini (Mini-Boss), boss (Endboss)
 export const AREA_ENEMIES = {
-  wald: { melee: 'wurzling', ranged: 'spuckpflanze', mini: 'waechter', boss: 'wurzelkoenig' },
-  kristall: { melee: 'kristallkaefer', ranged: 'splitterschuetze', mini: 'kristallgolem', boss: 'kristallfuerst' },
-  glut: { melee: 'aschekrieger', ranged: 'funkenwerfer', mini: 'schlackenbrecher', boss: 'magmatitan' },
-  tempel: { melee: 'sandgeist', ranged: 'runenkultist', mini: 'tempelhueter', boss: 'sonnenpharao' },
-  schatten: { melee: 'schattenlaeufer', ranged: 'seelenfluesterer', mini: 'albtraumritter', boss: 'schattenregent' },
+  wald: { melee: 'wurzling', ranged: 'spuckpflanze', brute: 'borkeneber', mini: 'waechter', boss: 'wurzelkoenig' },
+  kristall: { melee: 'kristallkaefer', ranged: 'splitterschuetze', brute: 'kristallrammer', mini: 'kristallgolem', boss: 'kristallfuerst' },
+  glut: { melee: 'aschekrieger', ranged: 'funkenwerfer', brute: 'lavabulle', mini: 'schlackenbrecher', boss: 'magmatitan' },
+  tempel: { melee: 'sandgeist', ranged: 'runenkultist', brute: 'steinskarabaeus', mini: 'tempelhueter', boss: 'sonnenpharao' },
+  schatten: { melee: 'schattenlaeufer', ranged: 'seelenfluesterer', brute: 'schattenhetzer', mini: 'albtraumritter', boss: 'schattenregent' },
 };
 export const enemyScale = (lvl) => ({ hp: 1 + 0.18 * (lvl - 1), dmg: 1 + 0.12 * (lvl - 1), xp: 1 + 0.25 * (lvl - 1) });
 
