@@ -2,8 +2,10 @@
 import { SLIMES, NEUTRAL_ABIL, ABIL, WEAPONS, MAX_INV } from './data.js';
 import { startWeapon, upMult, isValidItem, itemValue } from './items.js';
 
-export const MAX_LEVEL = 50;
-export const xpNeed = (lvl) => Math.round(30 * Math.pow(lvl, 1.55));
+export const MAX_LEVEL = 100; // höchste erreichbare Stufe
+export const GROW_CAP = 50; // ab dieser Stufe wächst der Schleim nicht mehr (Werte steigen weiter)
+// Deutlich zähere Kurve als zuvor (30 * l^1.55): Stufe 10 braucht ~2,4-mal, Stufe 50 ~3,3-mal so viel Erfahrung
+export const xpNeed = (lvl) => Math.round(50 * Math.pow(lvl, 1.7));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function newChar(slime = 'rot', name = 'Schleim') {
@@ -12,17 +14,17 @@ export function newChar(slime = 'rot', name = 'Schleim') {
     v: 1, created: false, name, slime, shape: 'cube', hat: null,
     level: 1, xp: 0, points: 0, attrs: { str: 0, vit: 0, agi: 0, mag: 0 },
     inv: [], equip: { weapon: w }, gold: 0, potions: 2,
-    abil: { equipped: ['feuerball', null, null], ranks: {} },
+    abil: { equipped: ['feuerball', null, null], ranks: {} }, classes: {},
     stats: { kills: 0, dungeons: 0, bosses: 0, bestFloor: 0 },
     quests: { day: -1, list: [] }, village: { fund: 0 }, cosmetics: { owned: [] }, meal: false, shop: { hour: -1, bought: [] },
     updated: 0,
   };
 }
 
-// Kontinuierliches Wachstum: Größenfaktor 0.65 (Stufe 1) bis 2.4 (Stufe 50), auch innerhalb einer Stufe fließend
+// Kontinuierliches Wachstum: Größenfaktor 0.65 (Stufe 1) bis 2.4 (Stufe 50, danach unverändert), auch innerhalb einer Stufe fließend
 export function growthFactor(c) {
-  const prog = c.level >= MAX_LEVEL ? MAX_LEVEL - 1 : c.level - 1 + c.xp / xpNeed(c.level);
-  return 0.65 + 1.75 * clamp(prog / (MAX_LEVEL - 1), 0, 1);
+  const prog = c.level >= GROW_CAP ? GROW_CAP - 1 : c.level - 1 + c.xp / xpNeed(c.level);
+  return 0.65 + 1.75 * clamp(prog / (GROW_CAP - 1), 0, 1);
 }
 export function sizeName(level) {
   const t = [[1, 'Winzig'], [5, 'Klein'], [10, 'Mittel'], [20, 'Groß'], [30, 'Riesig'], [40, 'Kolossal'], [50, 'Gigantisch']];
@@ -85,6 +87,24 @@ export function derive(c) {
 }
 
 // Sicheres Laden: ungültige Werte werden korrigiert, Level/Gold sind begrenzt
+// Gespeicherter Fortschritt einer nicht aktiven Schleimart (Stufe, Erfahrung, Punkte, Attribute, Fähigkeiten)
+function sanitizeClass(id, r) {
+  const t = { level: clamp(Math.floor(+r.level || 1), 1, MAX_LEVEL), slime: id };
+  t.xp = clamp(Math.floor(+r.xp || 0), 0, xpNeed(t.level));
+  let budget = (t.level - 1) * 3;
+  const attrs = { str: 0, vit: 0, agi: 0, mag: 0 };
+  for (const k of Object.keys(attrs)) { const v = Math.min(clamp((r.attrs || {})[k] | 0, 0, 200), budget); attrs[k] = v; budget -= v; }
+  t.attrs = attrs;
+  t.points = clamp(r.points | 0, 0, budget);
+  const eq = (r.abil && r.abil.equipped) || [];
+  t.abil = { equipped: [0, 1, 2].map((i) => (ownedAbilities(t).includes(eq[i]) ? eq[i] : null)), ranks: {} };
+  for (const [aid, rk] of Object.entries((r.abil && r.abil.ranks) || {})) if (ABIL[aid]) t.abil.ranks[aid] = clamp(rk | 0, 1, 5);
+  if (!t.abil.equipped.some(Boolean)) t.abil.equipped[0] = ownedAbilities(t)[0];
+  return { level: t.level, xp: t.xp, points: t.points, attrs: t.attrs, abil: t.abil };
+}
+// Höchste Stufe über alle Schleimarten (für Cloud-Speicherung und Regeln: wird nie kleiner)
+export const bestLevel = (c) => Math.max(c.level, ...Object.values(c.classes || {}).map((k) => k.level || 1));
+
 export function sanitize(raw) {
   const base = newChar();
   if (!raw || typeof raw !== 'object') return base;
@@ -102,6 +122,8 @@ export function sanitize(raw) {
   c.attrs = { str: 0, vit: 0, agi: 0, mag: 0 };
   for (const k of Object.keys(c.attrs)) { const v = Math.min(clamp(a[k] | 0, 0, 200), budget); c.attrs[k] = v; budget -= v; }
   c.points = clamp(raw.points | 0, 0, budget);
+  c.classes = {};
+  for (const id of Object.keys(SLIMES)) if (id !== c.slime && raw.classes && raw.classes[id]) c.classes[id] = sanitizeClass(id, raw.classes[id]);
   c.gold = clamp(Math.floor(+raw.gold || 0), 0, 9999999);
   c.potions = clamp(raw.potions | 0, 0, 99);
   c.inv = (Array.isArray(raw.inv) ? raw.inv : []).filter(isValidItem).slice(0, MAX_INV);
@@ -167,12 +189,18 @@ export function setAbility(c, slot, id) {
   return true;
 }
 
-// Schleimfarbe wechseln (Magierturm): Fähigkeiten der neuen Farbe werden automatisch in die Plätze gelegt, Ränge bleiben erhalten
+// Schleimart (Klasse) wechseln (Magierturm): Fortschritt der bisherigen Art wird gespeichert, der der neuen geladen
+// (neue Art startet bei Stufe 1). Gold, Beutel, Ausrüstung, Dorf, Aufträge bleiben gemeinsam.
 export function setSlime(c, id) {
   if (!SLIMES[id] || c.slime === id) return false;
+  c.classes = c.classes || {};
+  c.classes[c.slime] = { level: c.level, xp: c.xp, points: c.points, attrs: { ...c.attrs }, abil: JSON.parse(JSON.stringify(c.abil)) };
+  const k = c.classes[id] || { level: 1, xp: 0, points: 0, attrs: { str: 0, vit: 0, agi: 0, mag: 0 }, abil: null };
+  delete c.classes[id];
   c.slime = id;
-  const own = ownedAbilities(c);
-  c.abil.equipped = [0, 1, 2].map((i) => own[i] || null);
+  c.level = k.level; c.xp = k.xp; c.points = k.points; c.attrs = { ...k.attrs };
+  if (k.abil) c.abil = k.abil;
+  else { const own = ownedAbilities(c); c.abil = { equipped: [0, 1, 2].map((i) => own[i] || null), ranks: {} }; }
   return true;
 }
 

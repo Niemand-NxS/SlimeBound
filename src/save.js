@@ -1,5 +1,5 @@
 // Persistenz: localStorage (immer) + Firestore players/{uid} (wenn angemeldet). Fehler brechen das Spiel nie ab.
-import { sanitize, newChar } from './game/char.js';
+import { sanitize, newChar, bestLevel } from './game/char.js';
 import { initFirebase } from './firebase/index.js';
 import './nxl.js';
 
@@ -30,7 +30,7 @@ export async function saveRemote(user, c) {
   if (!s || !user) return false;
   try {
     const { doc, setDoc } = await import('firebase/firestore');
-    await setDoc(doc(s.firestore, 'players', user.uid), { v: 1, level: c.level, gold: c.gold, updated: Date.now(), data: JSON.stringify(c) });
+    await setDoc(doc(s.firestore, 'players', user.uid), { v: 1, level: bestLevel(c), gold: c.gold, updated: Date.now(), data: JSON.stringify(c) });
     return true;
   } catch { return false; }
 }

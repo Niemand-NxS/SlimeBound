@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createState, step, CFG, refreshStats, trapState } from '../src/game/sim.js';
-import { newChar, addXp, xpNeed, growthFactor, derive, sanitize, equipItem, spendPoint, MAX_LEVEL } from '../src/game/char.js';
+import { newChar, addXp, xpNeed, growthFactor, derive, sanitize, equipItem, spendPoint, MAX_LEVEL, GROW_CAP, bestLevel } from '../src/game/char.js';
 import { genItem } from '../src/game/items.js';
 import { mulberry32 } from '../src/game/rng.js';
 import { ABIL, RARITY } from '../src/game/data.js';
@@ -226,12 +226,15 @@ test('Erfahrung führt zu Stufenaufstieg mit Attributpunkten, Heilung und Ereign
   assert.equal(s.stats.maxHp, 46);
 });
 
-test('Wachstum nimmt stetig zu (0.65 bis 2.4), Stufe 50 ist Maximum', () => {
+test('Wachstum nimmt bis Stufe 50 stetig zu (0.65 bis 2.4), danach bleibt der Schleim gleich groß; Maximum Stufe 100', () => {
   const c = newChar();
   let last = growthFactor(c);
   assert.ok(Math.abs(last - 0.65) < 1e-9);
-  for (let l = 2; l <= MAX_LEVEL; l++) { c.level = l; const g = growthFactor(c); assert.ok(g > last); last = g; }
+  for (let l = 2; l <= GROW_CAP; l++) { c.level = l; const g = growthFactor(c); assert.ok(g > last); last = g; }
   assert.ok(Math.abs(last - 2.4) < 1e-9);
+  for (const l of [51, 75, 100]) { c.level = l; assert.equal(growthFactor(c), last, 'ab Stufe 50 kein Wachstum mehr'); }
+  assert.ok(derive({ ...c, level: 100 }).maxHp > derive({ ...c, level: 50 }).maxHp, 'Werte steigen über Stufe 50 weiter');
+  c.level = MAX_LEVEL;
   c.xp = 0; assert.equal(addXp(c, 1e9), 0, 'kein Aufstieg über Maximum');
   assert.equal(c.level, MAX_LEVEL);
 });
@@ -270,7 +273,7 @@ test('Gespeicherte Daten werden bereinigt (kein beliebiges Level, Gold, Items)',
   assert.ok(c.gold <= 9999999 && c.potions <= 99 && c.attrs.str <= 200);
   assert.equal(c.inv.length, 0);
   assert.equal(c.equip.helm, undefined);
-  assert.ok(c.points + c.attrs.str + c.attrs.vit + c.attrs.agi + c.attrs.mag <= 49 * 3);
+  assert.ok(c.points + c.attrs.str + c.attrs.vit + c.attrs.agi + c.attrs.mag <= (MAX_LEVEL - 1) * 3);
   assert.ok(c.abil.equipped.every((a) => a === null || ABIL[a]));
   assert.deepEqual(sanitize(null).level, 1);
 });
@@ -627,14 +630,26 @@ test('Phase 6: sechs Schleimfarben mit je 3 Fähigkeiten + Ultimate, alle defini
     assert.ok(AB[sl.ult].ult);
   }
 });
-test('Phase 6: Farbwechsel belegt Fähigkeiten neu, ungültige Farbe wird abgelehnt', () => {
+test('Klassenwechsel: Fortschritt jeder Schleimart wird gespeichert, neue Art startet bei Stufe 1', () => {
   const c = newChar();
-  c.level = 15;
+  c.level = 15; c.xp = 123; c.points = 4; c.attrs.str = 7; c.abil.ranks.feuerball = 3;
+  c.gold = 500;
   assert.ok(setSlime(c, 'blau'));
+  assert.equal(c.level, 1); assert.equal(c.points, 0); assert.equal(c.attrs.str, 0);
   assert.equal(c.abil.equipped[0], 'eisspeer');
-  assert.ok(ownedAbilities(c).includes('eisbahn'));
-  assert.equal(ultOf(c), 'blizzard');
+  assert.equal(c.gold, 500, 'Gold gemeinsam');
+  c.level = 20; c.xp = 9;
+  assert.equal(bestLevel(c), 20);
+  assert.ok(setSlime(c, 'rot'));
+  assert.deepEqual([c.level, c.xp, c.points, c.attrs.str, c.abil.ranks.feuerball], [15, 123, 4, 7, 3], 'alter Stand wiederhergestellt');
+  assert.equal(c.classes.blau.level, 20);
+  assert.equal(bestLevel(c), 20);
+  const rt = sanitize(JSON.parse(JSON.stringify(c)));
+  assert.equal(rt.classes.blau.level, 20); assert.equal(rt.level, 15);
+  const bad = sanitize({ ...JSON.parse(JSON.stringify(c)), classes: { blau: { level: 9999, attrs: { str: 1e9 }, points: 1e9 }, pink: { level: 5 } } });
+  assert.equal(bad.classes.blau.level, MAX_LEVEL); assert.ok(bad.classes.blau.attrs.str <= 297); assert.equal(bad.classes.pink, undefined);
   assert.equal(setSlime(c, 'pink'), false);
+  c.level = 15; c.slime = 'blau'; c.classes = {};
   assert.equal(sanitize({ ...c, slime: 'pink' }).slime, 'rot');
 });
 test('Phase 6: jedes Gebiet hat eigene Gegner, Mini-Boss und Endboss', () => {

@@ -13,7 +13,7 @@ service cloud.firestore {
         && request.resource.data.data is string && request.resource.data.data.size() < 60000;
       allow update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['v', 'level', 'gold', 'updated', 'data'])
-        && request.resource.data.level is int && request.resource.data.level >= resource.data.level && request.resource.data.level <= 50
+        && request.resource.data.level is int && request.resource.data.level >= resource.data.level && request.resource.data.level <= 100
         && request.resource.data.level <= resource.data.level + 2
         && request.resource.data.gold is int && request.resource.data.gold >= 0
         && request.resource.data.gold <= resource.data.gold + 3000

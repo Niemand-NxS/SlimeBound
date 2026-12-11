@@ -146,3 +146,11 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **Brecher** greifen mit Ansturm an: kurzes Aufbäumen (Staub und Funken als Warnung), dann Sturmlauf mit 1,5-fachem Schaden, danach kurz benommen.
 - Verteilung beim Erzeugen: 30 % Schütze, 25 % Brecher, Rest Läufer. Bosse behalten ihr bisheriges Modell.
 - Übersicht pro Gebiet: `docs/screenshots/gegner-*.png`. Grenze: Der Ansturm-Zustand wird nicht über das Netz gesendet; Mitspieler (Clients) sehen den Sturmlauf nur als schnelle Bewegung, die Aufbäum-Warnung als Staubeffekt.
+
+## Klassenwechsel und höhere Stufen
+- **Schleimarten sind Klassen**: Im Magierturm lässt sich die Art jederzeit wechseln. Der Fortschritt der bisherigen Art (Stufe, Erfahrung, Punkte, Attribute, Fähigkeiten und Ränge) wird gespeichert und beim Zurückwechseln wiederhergestellt. Neue Arten starten bei Stufe 1. Gemeinsam bleiben Gold, Beutel, Ausrüstung, Dorf, Aufträge und Kosmetik.
+- **Zäheres Leveln**: Erfahrungskurve `50 · Stufe^1,7` (vorher `30 · Stufe^1,55`), also Stufe 10 ca. 2,4-mal und Stufe 50 ca. 3,3-mal so aufwendig.
+- **Höchststufe 100**; der Schleim **wächst nur bis Stufe 50** (Größe bleibt danach gleich), Leben/Schaden und Punkte steigen weiter.
+- Cloud-Speicherstand meldet die höchste Stufe über alle Arten, damit die Firestore-Regel „Stufe nie kleiner“ beim Wechsel nicht greift.
+- **Wichtig**: `firestore.rules` wurde auf Stufe ≤ 100 geändert; die Regeln müssen wie bisher manuell in der Firebase-Konsole eingefügt werden, sonst lehnt Firestore Stände über Stufe 50 ab (lokal wird weiter gespeichert).
+- Nicht getestet: Wechsel gegen die echte Cloud.

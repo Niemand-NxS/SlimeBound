@@ -101,10 +101,10 @@ export function createUI(root, getState, onChange, hooks = {}) {
       }
     } else if (panel === 'mage') {
       b += '<p>Rang erhöht den Schaden bzw. die Heilung einer Fähigkeit um 25 % je Rang (max. 5). Ausrüsten im Held-Menü (I).</p>';
-      b += '<h3>Schleimfarbe</h3><p>Jede Farbe hat eigene Fähigkeiten. Beim Wechsel werden deine Plätze neu belegt (Ränge bleiben erhalten).</p>';
+      b += '<h3>Schleimfarbe</h3><p>Jede Schleimart hat eigene Fähigkeiten und eigenen Fortschritt (Stufe, Punkte, Fähigkeiten). Beim Wechsel wird der Stand der bisherigen Art gespeichert; neue Arten starten bei Stufe 1. Gold, Ausrüstung und Dorf bleiben gemeinsam.</p>';
       for (const [id, sl] of Object.entries(SLIMES)) {
         const cur = c.slime === id;
-        b += `<div class="abrow"><span><b style="color:#${sl.body.toString(16).padStart(6, '0')}">■</b> ${sl.name} <small>${sl.role}</small></span>${cur ? '<small class="act">Aktiv</small>' : btn('slime|' + id, 'Wählen')}</div>`;
+        b += `<div class="abrow"><span><b style="color:#${sl.body.toString(16).padStart(6, '0')}">■</b> ${sl.name} <small>${sl.role}</small></span>${cur ? '<small class="act">Aktiv · Stufe ' + c.level + '</small>' : '<small>' + (c.classes && c.classes[id] ? 'Stufe ' + c.classes[id].level : 'neu') + '</small> ' + btn('slime|' + id, 'Wechseln')}</div>`;
       }
       b += '<h3>Fähigkeiten</h3>';
       const ult = ultOf(c);
