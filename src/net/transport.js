@@ -67,6 +67,7 @@ export class BroadcastTransport extends Emitter {
       else if (m.k === 'hello' && this.state) this.ch.postMessage({ k: 'state', from: this.uid, p: this.state });
     };
     this.ch.postMessage({ k: 'hello', from: this.uid });
+    // Herzschlag: sendet den Zustand auch bei gedrosseltem Hintergrund-Tab weiter, damit man nicht als „weg“ gilt
     this._unload = () => this.leave();
     addEventListener('pagehide', this._unload);
   }
@@ -181,17 +182,19 @@ export class MqttTransport extends Emitter {
     // Verwaiste Spieler (Verbindung ohne Abschied verloren) nach 12 s entfernen
     this._gc = setInterval(() => {
       const now = Date.now();
-      for (const [id, t] of this.seen) if (now - t > 12000) { this.seen.delete(id); if (this.peers.delete(id)) { this.emit('bye', id); this.emit('peers', this.peers); } }
+      for (const [id, t] of this.seen) if (now - t > 30000) { this.seen.delete(id); if (this.peers.delete(id)) { this.emit('bye', id); this.emit('peers', this.peers); } }
     }, 3000);
+    // Herzschlag: sendet den Zustand auch bei gedrosseltem Hintergrund-Tab weiter, damit man nicht als „weg“ gilt
+    this._hb = setInterval(() => { if (this.state && this.connected && Date.now() - (this._lastPub || 0) > 2500) this.setState(this.state); }, 3000);
     this._unload = () => this.leave();
     if (typeof addEventListener === 'function') addEventListener('pagehide', this._unload);
   }
-  setState(o) { this.state = o; if (this.c && this.connected) this.c.publish(this._topic('p/' + this.uid), JSON.stringify(o), { retain: true, qos: 0 }); }
+  setState(o) { this.state = o; if (this.c && this.connected) this._lastPub = Date.now(), this.c.publish(this._topic('p/' + this.uid), JSON.stringify(o), { retain: true, qos: 0 }); }
   setWorld(o) { if (this.c && this.connected) this.c.publish(this._topic('w'), JSON.stringify({ ...o, host: this.uid }), { qos: 0 }); }
   sendMsg(m) { if (this.c && this.connected) this.c.publish(this._topic('m'), JSON.stringify({ ...m, from: this.uid, ts: Date.now() }), { qos: 0 }); }
   leave() {
     if (!this.c) return;
-    clearInterval(this._gc);
+    clearInterval(this._gc); clearInterval(this._hb);
     try { this.c.publish(this._topic('p/' + this.uid), '', { retain: true, qos: 0 }); } catch { /* egal */ }
     const c = this.c; this.c = null;
     setTimeout(() => c.end(), 150);

@@ -168,3 +168,9 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **Tests**: `test/mqtt.test.mjs` (8 Tests gegen lokalen Broker, Teil von `npm test`) und `NET=mqtt BROKER=ws://localhost:18830 node test/lobby-tabs.mjs` mit `node test/broker.mjs` (zwei echte Browser-Tabs: Lobby + gemeinsamer Dungeon).
 - **Nicht getestet**: die öffentlichen Broker selbst (aus der Sandbox nicht erreichbar).
 - **Sicherheit, ehrlich**: Öffentliche Broker sind offen und unverschlüsselt für den Inhalt – Mitlesen und Fälschen von Positionen/Ereignissen ist möglich; es gibt keine Konten- oder Regelprüfung. Für ein Hobbyspiel in Ordnung, für Wertungen/Belohnungen nicht. Perspektive: eigener Broker oder Cloud Run Server mit echter Prüfung.
+
+### Stabilität im Mehrspieler (Update)
+- Mitspieler verschwinden nicht mehr bei kurzen Aussetzern: „veraltet“ nach 10 s, Entfernen nach 20 s (vorher 4/8 s), MQTT-Aufräumen nach 30 s.
+- Herzschlag alle 3 s hält Spieler mit gedrosseltem Hintergrund-Tab sichtbar.
+- Paketnummern starten zeitbasiert, damit ein Neuladen nicht dazu führt, dass der Spieler als „alt“ ignoriert wird.
+- Weniger Ruckeln: Wiedergabe-Verzögerung 0,18 s (vorher 0,1 s), Vorausberechnung bis 0,4 s.

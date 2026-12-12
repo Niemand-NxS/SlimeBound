@@ -10,7 +10,9 @@ export const MAX_PLAYERS = 5; // Lobby und Dungeon: bis zu 5 Spieler, danach neu
 const SEND_HZ = 15;
 const WORLD_HZ = 10;
 const FULL_EVERY = 2;
-const STALE = 4;
+const STALE = 10; // Sekunden ohne Paket bis „veraltet“, doppelt so lange bis zum Entfernen (Tab im Hintergrund, WLAN-Aussetzer)
+const DELAY = 0.18; // Wiedergabe-Verzögerung: schluckt Schwankungen über den öffentlichen Broker
+const EXTRAP = 0.4;
 const r2 = (v) => Math.round(v * 100) / 100;
 
 export class Session {
@@ -20,15 +22,15 @@ export class Session {
     this.name = name;
     this.clock = clock;
     this.peers = new Map();
-    this.seq = 0;
-    this.worldSeq = 0;
+    this.seq = Date.now(); // Start nach Zeit, damit ein Neuladen nie „alte“ Paketnummern erzeugt
+    this.worldSeq = Date.now();
     this.sendT = 0;
     this.worldT = 0;
     this.fullT = 0;
     this.forceFull = true;
     this.killed = new Map();
     this.predictor = new Predictor();
-    this.hostBuf = new InterpBuffer({ delay: 0.1 });
+    this.hostBuf = new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP });
     this.hostOff = [];
     this.s = null;
     this.full = false;
@@ -65,13 +67,13 @@ export class Session {
       let p = this.peers.get(id);
       if (!p) {
         if (this.peers.size >= MAX_PLAYERS - 1) { if (this.clock() - this.joinedAt < 3) this.full = true; continue; }
-        p = { id, buf: new InterpBuffer({ delay: 0.1 }), offs: [], recv: now, meta: {}, good: null, tokens: 60, tokT: now, stale: false };
+        p = { id, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), offs: [], recv: now, meta: {}, good: null, tokens: 60, tokT: now, stale: false };
         this.peers.set(id, p);
         this.forceFull = true;
       }
-      if (st.seq <= p.buf.lastSeq) continue;
-      p.recv = now;
+      p.recv = now; // auch Herzschlag-Wiederholungen zählen als „noch da“
       p.stale = false;
+      if (st.seq <= p.buf.lastSeq) continue;
       p.offs.push(now - st.t);
       if (p.offs.length > 40) p.offs.shift();
       p.off = Math.min(...p.offs);
@@ -144,7 +146,7 @@ export class Session {
       seen.add(r.id);
       let e = have.get(r.id);
       if (!e) {
-        e = { id: r.id, kx: 0, kz: 0, hitT: 0, shootT: 99, burn: null, cdA: 0, sumT: 0, busy: 0, net: true, buf: new InterpBuffer({ delay: 0.1 }), x: r.x, z: r.z };
+        e = { id: r.id, kx: 0, kz: 0, hitT: 0, shootT: 99, burn: null, cdA: 0, sumT: 0, busy: 0, net: true, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), x: r.x, z: r.z };
         s.enemies.push(e);
       }
       e.kind = r.k; e.hp = r.hp; e.maxHp = r.mh; e.lvl = r.lv; e.dmg = r.d; e.speed = r.sp; e.aggro = !!r.a; e.boss = r.b; e.phase = r.ph;
@@ -173,7 +175,7 @@ export class Session {
     if (want === 'client') {
       s.enemies = []; s.eshots = []; s.tele = [];
       s.netReady = false;
-      this.hostBuf = new InterpBuffer({ delay: 0.1 });
+      this.hostBuf = new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP });
       this.hostOff = [];
     } else if (was === 'client') {
       // Host-Wechsel: die zuletzt bekannten Gegner werden übernommen und laufen ab jetzt hier
