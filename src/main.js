@@ -6,7 +6,7 @@ import { xpNeed, ultOf, MAX_LEVEL, createChar } from './game/char.js';
 import { createUI } from './ui.js';
 import { ensureQuests, questProgress, themeById } from './game/town.js';
 import { Session } from './net/session.js';
-import { BroadcastTransport, RtdbTransport, MqttTransport } from './net/transport.js';
+import { BroadcastTransport, RtdbTransport, MqttTransport, RtcMqttTransport } from './net/transport.js';
 import { initFirebase } from './firebase/index.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
@@ -131,7 +131,7 @@ async function startNet(s) {
   let tr;
   const fb = netParam === 'rtdb' ? initFirebase() : null;
   if (netParam === 'rtdb' && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
-  else if (netParam === 'mqtt' || netParam === 'auto') tr = new MqttTransport(localId, params.get('broker') ? [params.get('broker')] : undefined);
+  else if (netParam === 'mqtt' || netParam === 'auto') tr = new (params.get('rtc') === 'off' ? MqttTransport : RtcMqttTransport)(localId, params.get('broker') ? [params.get('broker')] : undefined);
   else if (typeof BroadcastChannel !== 'undefined') tr = new BroadcastTransport(localId);
   else return;
   const ses = new Session({ transport: tr, uid: user && tr instanceof RtdbTransport ? user.uid : localId, name: s.char.name });

@@ -174,6 +174,7 @@ export class MqttTransport extends Emitter {
         let m; try { m = JSON.parse(raw); } catch { return; }
         if (!m || m.from === this.uid) return;
         if (m.to && m.to !== this.uid) return;
+        if (m.rtc) { if (this._signal) this._signal(m); return; }
         this.emit('msg', m, m.from);
       }
     });
@@ -198,5 +199,139 @@ export class MqttTransport extends Emitter {
     const c = this.c; this.c = null;
     setTimeout(() => c.end(), 150);
     if (typeof removeEventListener === 'function') removeEventListener('pagehide', this._unload);
+  }
+}
+
+// ---------------- WebRTC direkt + MQTT als Verabredung/Rückfall ----------------
+// Spielerdaten laufen direkt zwischen den Browsern (Datenkanal, ohne Wiederholung: wenig Verzögerung).
+// MQTT bleibt für Anwesenheit/Signalisierung und als Rückfall, falls keine direkte Verbindung zustande kommt.
+const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+export class RtcMqttTransport extends MqttTransport {
+  constructor(uid, urls) {
+    super(uid, urls);
+    this.links = new Map(); this.early = new Map(); this.retry = new Map(); this.recent = new Set();
+    this.rtcOk = typeof RTCPeerConnection === 'function';
+  }
+  rtcCount() { let n = 0; for (const L of this.links.values()) if (L.open) n++; return n; }
+  async join(room) {
+    await super.join(room);
+    if (!this.rtcOk) return;
+    this.on('peers', () => this._scan());
+    this.on('bye', (id) => this._drop(id, 0));
+    this._rtcT = setInterval(() => this._scan(), 2000);
+    this._scan();
+  }
+  emit(k, ...a) {
+    if (k === 'msg' && a[0] && a[0].id) { if (this.recent.has(a[0].id)) return; this.recent.add(a[0].id); if (this.recent.size > 200) this.recent.delete(this.recent.values().next().value); }
+    super.emit(k, ...a);
+  }
+  _scan() {
+    const now = Date.now();
+    for (const id of this.peers.keys()) {
+      if (this.links.has(id) || this.uid > id || (this.retry.get(id) || 0) > now) continue;
+      this._open(id).catch(() => this._drop(id));
+    }
+    for (const [id, L] of this.links) if (!L.open && now - L.t > 12000) this._drop(id);
+  }
+  _sig(id, kind, data) { if (this.c && this.connected) this.c.publish(this._topic('m'), JSON.stringify({ rtc: 1, to: id, from: this.uid, kind, data }), { qos: 0 }); }
+  _make(id, initiator) {
+    this._drop(id, 0);
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const L = { pc, u: null, r: null, open: false, pend: this.early.get(id) || [], t: Date.now() };
+    this.early.delete(id);
+    this.links.set(id, L);
+    pc.onicecandidate = (e) => { if (e.candidate) this._sig(id, 'ice', e.candidate.toJSON()); };
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') { if (this.links.get(id) === L) this._drop(id); }
+      else if (st === 'disconnected') setTimeout(() => { if (this.links.get(id) === L && pc.connectionState !== 'connected') this._drop(id); }, 5000);
+    };
+    const wire = (ch) => {
+      if (ch.label === 'u') L.u = ch; else L.r = ch;
+      ch.onmessage = (e) => this._recv(id, e.data);
+      const upd = () => { const was = L.open; L.open = !!(L.u && L.r && L.u.readyState === 'open' && L.r.readyState === 'open'); if (was !== L.open) this.emit('rtc', id, L.open); };
+      ch.onopen = upd; ch.onclose = upd;
+    };
+    pc.ondatachannel = (e) => wire(e.channel);
+    if (initiator) { wire(pc.createDataChannel('u', { ordered: false, maxRetransmits: 0 })); wire(pc.createDataChannel('r')); }
+    return L;
+  }
+  async _open(id) {
+    const L = this._make(id, true);
+    const o = await L.pc.createOffer();
+    await L.pc.setLocalDescription(o);
+    this._sig(id, 'offer', { type: o.type, sdp: o.sdp });
+  }
+  async _signal(m) {
+    const id = m.from;
+    try {
+      if (m.kind === 'offer') {
+        const L = this._make(id, false);
+        await L.pc.setRemoteDescription(m.data);
+        for (const c of L.pend.splice(0)) await L.pc.addIceCandidate(c).catch(() => {});
+        const a = await L.pc.createAnswer();
+        await L.pc.setLocalDescription(a);
+        this._sig(id, 'answer', { type: a.type, sdp: a.sdp });
+      } else if (m.kind === 'answer') {
+        const L = this.links.get(id);
+        if (!L || L.pc.signalingState !== 'have-local-offer') return;
+        await L.pc.setRemoteDescription(m.data);
+        for (const c of L.pend.splice(0)) await L.pc.addIceCandidate(c).catch(() => {});
+      } else if (m.kind === 'ice') {
+        const L = this.links.get(id);
+        if (!L) { const q = this.early.get(id) || []; q.push(m.data); this.early.set(id, q.slice(-30)); return; }
+        if (L.pc.remoteDescription) await L.pc.addIceCandidate(m.data).catch(() => {}); else L.pend.push(m.data);
+      }
+    } catch { this._drop(id); }
+  }
+  _drop(id, cool = 8000) {
+    const L = this.links.get(id);
+    this.links.delete(id);
+    if (cool) this.retry.set(id, Date.now() + cool);
+    if (!L) return;
+    const was = L.open; L.open = false;
+    try { L.u && L.u.close(); L.r && L.r.close(); L.pc.close(); } catch { /* egal */ }
+    if (was) this.emit('rtc', id, false);
+  }
+  _recv(id, data) {
+    let d; try { d = JSON.parse(data); } catch { return; }
+    if (!d || typeof d !== 'object') return;
+    if (d.k === 's' && d.v) { this.peers.set(id, d.v); this.seen.set(id, Date.now()); this.emit('peers', this.peers); }
+    else if (d.k === 'w' && d.v && d.v.host !== this.uid) this.emit('world', d.v, d.v.host);
+    else if (d.k === 'm' && d.v) { if (d.v.to && d.v.to !== this.uid) return; this.emit('msg', d.v, d.v.from || id); }
+  }
+  // sendet an alle direkt verbundenen Spieler; true, wenn wirklich alle bekannten Spieler direkt erreicht wurden
+  _direct(kind, v, reliable, only) {
+    const str = JSON.stringify({ k: kind, v });
+    let all = true;
+    for (const id of only ? [only] : this.peers.keys()) {
+      const L = this.links.get(id);
+      const ch = L && L.open ? (reliable ? L.r : L.u) : null;
+      if (ch && ch.readyState === 'open') { try { ch.send(str); continue; } catch { /* Rückfall */ } }
+      all = false;
+    }
+    return all;
+  }
+  setState(o) {
+    if (!this.rtcOk) return super.setState(o);
+    this.state = o;
+    const all = this._direct('s', o, false);
+    if (!all || Date.now() - (this._lastPub || 0) > 2000) super.setState(o);
+  }
+  setWorld(o) {
+    if (!this.rtcOk) return super.setWorld(o);
+    const all = this._direct('w', { ...o, host: this.uid }, false);
+    if (!all) super.setWorld(o);
+  }
+  sendMsg(m) {
+    if (!this.rtcOk) return super.sendMsg(m);
+    const full = { ...m, from: this.uid, ts: Date.now(), id: this.uid.slice(0, 4) + Math.random().toString(36).slice(2, 9) };
+    const all = this._direct('m', full, true, m.to);
+    if (!all) super.sendMsg({ ...m, id: full.id });
+  }
+  leave() {
+    clearInterval(this._rtcT);
+    for (const id of [...this.links.keys()]) this._drop(id, 0);
+    super.leave();
   }
 }

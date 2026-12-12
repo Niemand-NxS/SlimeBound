@@ -174,3 +174,9 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Herzschlag alle 3 s hält Spieler mit gedrosseltem Hintergrund-Tab sichtbar.
 - Paketnummern starten zeitbasiert, damit ein Neuladen nicht dazu führt, dass der Spieler als „alt“ ignoriert wird.
 - Weniger Ruckeln: Wiedergabe-Verzögerung 0,18 s (vorher 0,1 s), Vorausberechnung bis 0,4 s.
+
+### Echtzeit: direkte WebRTC-Verbindung (Update)
+- Spieler verbinden sich nun **direkt** (WebRTC-Datenkanäle, `RtcMqttTransport`): Position/Gegner laufen ohne Umweg über den Broker und ohne Wiederholungen (unzuverlässiger Kanal, `maxRetransmits: 0`); Treffer/Meldungen über einen zuverlässigen Kanal.
+- MQTT bleibt für Anwesenheit/Verabredung (Signalisierung) und als **automatischer Rückfall**, falls keine direkte Verbindung klappt (z. B. strenge Netze/Mobilfunk ohne TURN-Server). Pro Spieler-Paar wird einzeln entschieden.
+- Abschalten: `?rtc=off`. STUN: Google/Cloudflare (öffentlich, ohne Konto). Es gibt **keinen TURN-Server**, daher klappt es nicht in jedem Netz direkt.
+- Test: `RTC=1 NET=mqtt BROKER=ws://localhost:18830 node test/lobby-tabs.mjs` (zwei echte Tabs: Verbindung steht, Broker-Verkehr danach nur noch ~2 Pakete/3 s). Mit echten Geräten in verschiedenen Netzen noch nicht getestet.
