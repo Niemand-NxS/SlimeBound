@@ -160,3 +160,11 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **NPCs**: Gelenke (Hüfte, Schultern, Kopf) – sie bummeln kleine Runden, bleiben stehen, wenn man nah ist, **winken**, drehen den Kopf zum Spieler, atmen und blinzeln.
 - **Umgebung**: schwebende Partikel je Gebiet (Glühwürmchen im Dorf/Wald, Glut in der Glutkluft, Kristallfunkeln, Staub im Tempel, Seelenlichter im Schattenreich), Staub beim Rollen.
 - Grenzen: NPC-Bummeln ist nur optisch (Gesprächsreichweite bleibt am Standort); Gegner-Animationen werden bei Mitspielern aus Positionsänderungen abgeleitet (Brecher-Haltungen nur beim Host/Solo exakt); es gibt weiterhin **keinen Ton**.
+
+## Neuer Mehrspieler-Weg: MQTT (ohne Datenbank-Konto)
+- **Warum**: Der Firebase-RTDB-Weg hing an Konfiguration (Datenbank-Adresse, manuell eingefügte Regeln, anonyme Anmeldung). Fehlte etwas, fielen Spieler still auf „nur Tabs desselben Browsers“ zurück. Der neue Standard (`?net=auto` = `mqtt`) braucht **weder Konto noch Schlüssel noch Regeln**.
+- **Wie**: `MqttTransport` (`src/net/transport.js`) spricht MQTT über WebSocket mit einem öffentlichen Broker (Standard `broker.emqx.io`, Ersatz `broker.hivemq.com`; eigener Broker per `?broker=wss://…`). Zustand wird retained veröffentlicht (Neuankömmlinge sehen Bestehende sofort), „Letzter Wille“ und Abschied löschen ihn, Verwaiste fallen nach 12 s weg.
+- **Weiter möglich**: `?net=rtdb` (Firebase), `?net=broadcast` (nur Tabs), `?net=off`. Speichern/Anmelden läuft weiter über Firebase.
+- **Tests**: `test/mqtt.test.mjs` (8 Tests gegen lokalen Broker, Teil von `npm test`) und `NET=mqtt BROKER=ws://localhost:18830 node test/lobby-tabs.mjs` mit `node test/broker.mjs` (zwei echte Browser-Tabs: Lobby + gemeinsamer Dungeon).
+- **Nicht getestet**: die öffentlichen Broker selbst (aus der Sandbox nicht erreichbar).
+- **Sicherheit, ehrlich**: Öffentliche Broker sind offen und unverschlüsselt für den Inhalt – Mitlesen und Fälschen von Positionen/Ereignissen ist möglich; es gibt keine Konten- oder Regelprüfung. Für ein Hobbyspiel in Ordnung, für Wertungen/Belohnungen nicht. Perspektive: eigener Broker oder Cloud Run Server mit echter Prüfung.

@@ -8,13 +8,16 @@
     "build": "vite build",
     "preview": "vite preview",
     "emulators": "firebase emulators:start",
-    "test": "node test/sim.test.mjs && node test/net.test.mjs"
+    "test": "node test/sim.test.mjs && node test/net.test.mjs && node test/mqtt.test.mjs"
   },
   "dependencies": {
     "firebase": "^11.0.0",
+    "mqtt": "^5.17.0",
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "vite": "^6.0.0"
+    "aedes": "^0.51.3",
+    "vite": "^6.0.0",
+    "ws": "^8.23.2"
   }
 }

@@ -127,3 +127,74 @@ export class RtdbTransport extends Emitter {
     this.m = null;
   }
 }
+
+// ---------------- MQTT über WebSocket (öffentlicher Broker, ohne Konto/Schlüssel/Regeln) ----------------
+// Themen: nxs/mucoria/v1/{room}/p/{uid} (mein Zustand, retained; wird beim Verlassen und per Letzter-Wille geleert),
+//         .../w (Welt-Snapshot des Hosts), .../m (kurzlebige Ereignisse). Unverschlüsselt und offen: jeder kann mitlesen
+// und senden. Für ein Hobbyspiel ok, kein Schutz vor Manipulation (der Host-Vertrauens-Ansatz gilt ohnehin).
+export const MQTT_URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+export class MqttTransport extends Emitter {
+  constructor(uid, urls = MQTT_URLS) { super(); this.uid = uid; this.urls = [].concat(urls); this.peers = new Map(); this.seen = new Map(); this.connected = false; }
+  _topic(s) { return `nxs/mucoria/v1/${this.room}/${s}`; }
+  async join(room) {
+    const mod = await import('mqtt');
+    const connect = mod.connect || mod.default.connect;
+    this.room = room;
+    const pTopic = this._topic('p/' + this.uid);
+    let last;
+    for (const url of this.urls) {
+      try {
+        this.c = await new Promise((resolve, reject) => {
+          const c = connect(url, { clientId: 'mc_' + this.uid + '_' + Math.random().toString(36).slice(2, 6), clean: true, reconnectPeriod: 2000, connectTimeout: 6000, keepalive: 20, will: { topic: pTopic, payload: '', retain: true, qos: 0 } });
+          const t = setTimeout(() => { c.end(true); reject(new Error('Zeitüberschreitung ' + url)); }, 7000);
+          c.once('connect', () => { clearTimeout(t); resolve(c); });
+          c.once('error', (e) => { clearTimeout(t); c.end(true); reject(e); });
+        });
+        break;
+      } catch (e) { last = e; }
+    }
+    if (!this.c) throw last || new Error('kein Broker erreichbar');
+    this.connected = true; this.emit('conn', true);
+    this.c.on('close', () => { this.connected = false; this.emit('conn', false); });
+    this.c.on('connect', () => { this.connected = true; this.emit('conn', true); this.c.subscribe([this._topic('p/+'), this._topic('w'), this._topic('m')]); if (this.state) this.setState(this.state); });
+    this.c.on('error', (e) => this.emit('error', e));
+    this.c.on('message', (topic, buf) => {
+      const sub = topic.slice(this._topic('').length);
+      const raw = buf.toString();
+      if (sub.startsWith('p/')) {
+        const id = sub.slice(2);
+        if (id === this.uid) return;
+        if (!raw) { if (this.peers.delete(id)) { this.seen.delete(id); this.emit('bye', id); this.emit('peers', this.peers); } return; }
+        let v; try { v = JSON.parse(raw); } catch { return; }
+        this.peers.set(id, v); this.seen.set(id, Date.now()); this.emit('peers', this.peers);
+      } else if (sub === 'w') {
+        let w; try { w = JSON.parse(raw); } catch { return; }
+        if (w && w.host !== this.uid) this.emit('world', w, w.host);
+      } else if (sub === 'm') {
+        let m; try { m = JSON.parse(raw); } catch { return; }
+        if (!m || m.from === this.uid) return;
+        if (m.to && m.to !== this.uid) return;
+        this.emit('msg', m, m.from);
+      }
+    });
+    await new Promise((res) => this.c.subscribe([this._topic('p/+'), this._topic('w'), this._topic('m')], res));
+    // Verwaiste Spieler (Verbindung ohne Abschied verloren) nach 12 s entfernen
+    this._gc = setInterval(() => {
+      const now = Date.now();
+      for (const [id, t] of this.seen) if (now - t > 12000) { this.seen.delete(id); if (this.peers.delete(id)) { this.emit('bye', id); this.emit('peers', this.peers); } }
+    }, 3000);
+    this._unload = () => this.leave();
+    if (typeof addEventListener === 'function') addEventListener('pagehide', this._unload);
+  }
+  setState(o) { this.state = o; if (this.c && this.connected) this.c.publish(this._topic('p/' + this.uid), JSON.stringify(o), { retain: true, qos: 0 }); }
+  setWorld(o) { if (this.c && this.connected) this.c.publish(this._topic('w'), JSON.stringify({ ...o, host: this.uid }), { qos: 0 }); }
+  sendMsg(m) { if (this.c && this.connected) this.c.publish(this._topic('m'), JSON.stringify({ ...m, from: this.uid, ts: Date.now() }), { qos: 0 }); }
+  leave() {
+    if (!this.c) return;
+    clearInterval(this._gc);
+    try { this.c.publish(this._topic('p/' + this.uid), '', { retain: true, qos: 0 }); } catch { /* egal */ }
+    const c = this.c; this.c = null;
+    setTimeout(() => c.end(), 150);
+    if (typeof removeEventListener === 'function') removeEventListener('pagehide', this._unload);
+  }
+}

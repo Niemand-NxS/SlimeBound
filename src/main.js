@@ -6,7 +6,7 @@ import { xpNeed, ultOf, MAX_LEVEL, createChar } from './game/char.js';
 import { createUI } from './ui.js';
 import { ensureQuests, questProgress, themeById } from './game/town.js';
 import { Session } from './net/session.js';
-import { BroadcastTransport, RtdbTransport } from './net/transport.js';
+import { BroadcastTransport, RtdbTransport, MqttTransport } from './net/transport.js';
 import { initFirebase } from './firebase/index.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
@@ -109,7 +109,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.isOpen()) sho
 let run = 0;
 // ---------- Mehrspieler ----------
 // Dorf: gemeinsamer Raum. Dungeon: nur mit Gruppencode gemeinsam (ohne Code immer allein, auch offline).
-const netParam = params.get('net') || 'auto'; // off | broadcast | rtdb | auto
+const netParam = params.get('net') || 'auto'; // off | broadcast | mqtt | rtdb | auto (= mqtt)
 const localId = 'p' + Math.random().toString(36).slice(2, 8);
 let netSession = null;
 let partyCode = '';
@@ -129,8 +129,9 @@ async function startNet(s) {
     ? `d_${partyCode ? 'c' + hashStr(partyCode).toString(36) : 'l' + lobbyN}_${s.theme.id}_${s.variant}${s.floor}_${s.hour}`
     : `village_${lobbyN}`;
   let tr;
-  const fb = initFirebase();
-  if ((netParam === 'rtdb' || netParam === 'auto') && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
+  const fb = netParam === 'rtdb' ? initFirebase() : null;
+  if (netParam === 'rtdb' && user && fb) tr = new RtdbTransport(user.uid, fb.rtdb);
+  else if (netParam === 'mqtt' || netParam === 'auto') tr = new MqttTransport(localId, params.get('broker') ? [params.get('broker')] : undefined);
   else if (typeof BroadcastChannel !== 'undefined') tr = new BroadcastTransport(localId);
   else return;
   const ses = new Session({ transport: tr, uid: user && tr instanceof RtdbTransport ? user.uid : localId, name: s.char.name });
@@ -142,6 +143,9 @@ async function startNet(s) {
   }
   if (state !== s) { ses.leave(); return; } // inzwischen woanders
   netSession = ses;
+  if (tr instanceof MqttTransport) {
+    tr.on('conn', (c) => { if (netSession === ses && !c) toast('Mehrspieler: Verbindung unterbrochen – verbinde neu …', 4000); });
+  }
   if (tr instanceof RtdbTransport) {
     tr.on('error', (e) => { netProblem = /permission/i.test(String(e && (e.code || e.message))) ? 'Zugriff verweigert (Datenbank-Regeln)' : 'Datenbankfehler'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); });
     setTimeout(() => { if (netSession === ses && !tr.connected) { netProblem = 'keine Verbindung zur Datenbank'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); } }, 8000);

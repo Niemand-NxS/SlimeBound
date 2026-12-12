@@ -2,14 +2,15 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const base = process.env.URL || 'http://localhost:4173/';
+const NETQ = '?net=' + (process.env.NET || 'broadcast') + (process.env.BROKER ? '&broker=' + process.env.BROKER : '');
 const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const ctx = await b.newContext({ viewport: { width: 800, height: 500 } });
 const A = await ctx.newPage(); const B = await ctx.newPage();
 const errs = [];
 for (const p of [A, B]) p.on('pageerror', (e) => errs.push(String(e)));
 // A bleibt absichtlich im Startmenü (Menü offen): trotzdem sichtbar
-await A.goto(base + '?net=broadcast&h=0');
-await B.goto(base + '?net=broadcast&h=0&menu=off');
+await A.goto(base + NETQ + '&h=0');
+await B.goto(base + NETQ + '&h=0&menu=off');
 const until = (p, fn, ms = 30000) => p.waitForFunction(fn, null, { timeout: ms, polling: 250 });
 await until(A, () => (window.__mucoria.state.remotes || []).length === 1);
 await until(B, () => (window.__mucoria.state.remotes || []).length === 1);
