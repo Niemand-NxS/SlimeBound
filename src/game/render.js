@@ -206,9 +206,14 @@ export function createRenderer(parent) {
     bar.scale.set(0.9, 0.09, 0.09);
     bar.visible = false;
     g.add(bar);
-    g.userData = { inner, flashM, bar };
+    // Beine für den Laufzyklus: schmale Teile, die den Boden berühren (schwebende Wesen schweben stattdessen)
+    const floaty = FLOATERS.has(e.kind);
+    const legs = [];
+    if (!floaty && !e.boss) inner.children.forEach((c) => { if (c !== flashM && c.scale.y >= c.scale.x && c.scale.x <= 0.45 && c.scale.y < 0.9 && c.position.y - c.scale.y / 2 < 0.1) legs.push({ m: c, x: c.position.x, y: c.position.y, z: c.position.z }); });
+    g.userData = { inner, flashM, bar, legs, floaty, px: e.x, pz: e.z, mv: 0, ph: Math.random() * 6.28, age: 0, ind: e.id };
     return g;
   }
+  const FLOATERS = new Set(['splitterschuetze', 'sandgeist', 'seelenfluesterer', 'spuckpflanze', 'runenkultist']);
 
   // ---------- NPCs (Voxel-Figuren) ----------
   function makeNpc(n) {
@@ -216,20 +221,26 @@ export function createRenderer(parent) {
     const inner = new THREE.Group();
     g.add(inner);
     const skin = 0xe0b48a;
-    part(inner, 0.22, 0.5, 0.26, shade(n.color, 0.6), -0.14, 0.25, 0);
-    part(inner, 0.22, 0.5, 0.26, shade(n.color, 0.6), 0.14, 0.25, 0);
-    part(inner, 0.62, 0.62, 0.38, n.color, 0, 0.8, 0);
-    part(inner, 0.16, 0.55, 0.2, n.color, -0.39, 0.82, 0);
-    part(inner, 0.16, 0.55, 0.2, n.color, 0.39, 0.82, 0);
-    part(inner, 0.5, 0.5, 0.5, skin, 0, 1.36, 0);
-    part(inner, 0.56, 0.18, 0.56, n.accent, 0, 1.66, 0);
-    part(inner, 0.1, 0.1, 0.06, 0x1b1b1b, -0.12, 1.4, 0.26);
-    part(inner, 0.1, 0.1, 0.06, 0x1b1b1b, 0.12, 1.4, 0.26);
-    if (n.id === 'magierin') part(inner, 0.4, 0.5, 0.4, n.accent, 0, 1.95, 0);
-    if (n.id === 'schmied') part(inner, 0.5, 0.35, 0.06, 0x3a3a3a, 0, 0.75, 0.22);
-    if (n.id === 'wache') part(inner, 0.08, 1.5, 0.08, 0x7a5a3a, 0.5, 0.75, 0.15);
+    // Gelenke als Gruppen (Drehpunkt an Hüfte/Schulter/Hals), damit sich Glieder wirklich bewegen
+    const joint = (x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); inner.add(j); return j; };
+    const legL = joint(-0.14, 0.5, 0), legR = joint(0.14, 0.5, 0);
+    part(legL, 0.22, 0.5, 0.26, shade(n.color, 0.6), 0, -0.25, 0);
+    part(legR, 0.22, 0.5, 0.26, shade(n.color, 0.6), 0, -0.25, 0);
+    const body = joint(0, 0, 0);
+    part(body, 0.62, 0.62, 0.38, n.color, 0, 0.8, 0);
+    const armL = joint(-0.39, 1.08, 0), armR = joint(0.39, 1.08, 0);
+    part(armL, 0.16, 0.55, 0.2, n.color, 0, -0.26, 0);
+    part(armR, 0.16, 0.55, 0.2, n.color, 0, -0.26, 0);
+    part(armL, 0.14, 0.12, 0.18, skin, 0, -0.56, 0); part(armR, 0.14, 0.12, 0.18, skin, 0, -0.56, 0);
+    const head = joint(0, 1.1, 0);
+    part(head, 0.5, 0.5, 0.5, skin, 0, 0.26, 0);
+    part(head, 0.56, 0.18, 0.56, n.accent, 0, 0.56, 0);
+    const eyeL = part(head, 0.1, 0.1, 0.06, 0x1b1b1b, -0.12, 0.3, 0.26), eyeR = part(head, 0.1, 0.1, 0.06, 0x1b1b1b, 0.12, 0.3, 0.26);
+    if (n.id === 'magierin') part(head, 0.4, 0.5, 0.4, n.accent, 0, 0.85, 0);
+    if (n.id === 'schmied') part(body, 0.5, 0.35, 0.06, 0x3a3a3a, 0, 0.75, 0.22);
+    if (n.id === 'wache') part(armR, 0.08, 1.5, 0.08, 0x7a5a3a, 0.1, -0.35, 0.15);
     g.position.set(n.x, 0, n.z);
-    g.userData = { inner, n };
+    g.userData = { inner, n, legL, legR, armL, armR, head, body, eyeL, eyeR, hx: n.x, hz: n.z, ph: Math.random() * 6, mv: 0, ang: Math.random() * 6.28, blink: 2 + Math.random() * 3, wave: 0 };
     return g;
   }
 
@@ -401,10 +412,12 @@ export function createRenderer(parent) {
       m.clear();
     }
     parts = [];
+    for (const d of dying) scene.remove(d.m);
+    dying.length = 0;
     camTarget.set(state.player.x, 0, state.player.z); // Kamera springt direkt zum Spieler
   }
 
-  function sync(map, list, make, update) {
+  function sync(map, list, make, update, onRemove) {
     const seen = new Set();
     for (const o of list) {
       let m = map.get(o.id);
@@ -412,8 +425,9 @@ export function createRenderer(parent) {
       update(m, o);
       seen.add(o.id);
     }
-    for (const [id, m] of map) if (!seen.has(id)) { scene.remove(m); map.delete(id); }
+    for (const [id, m] of map) if (!seen.has(id)) { if (onRemove) onRemove(m); else scene.remove(m); map.delete(id); }
   }
+  const dying = []; // Sterbeanimationen: { m, t }
 
   const fireGeo = new THREE.IcosahedronGeometry(0.3, 1);
   const fireGlow = new THREE.IcosahedronGeometry(0.46, 1);
@@ -636,18 +650,59 @@ export function createRenderer(parent) {
     applySlime(state.char.slime);
     shellMat.emissive.setRGB(flash * 0.6, flash * 0.1, flash * 0.05);
 
-    // NPCs wenden sich dem Spieler zu, Portale glimmen
+    // NPCs: atmen, blinzeln, laufen kleine Runden, winken und schauen den Spieler an, wenn er nah ist
     for (const m of npcMeshes) {
-      const n = m.userData.n;
+      const u = m.userData, n = u.n;
       const d = Math.hypot(p.x - n.x, p.z - n.z);
-      if (d < 6) {
-        const target = Math.atan2(p.x - n.x, p.z - n.z);
+      const near = d < 4.5;
+      const dtc = Math.min(dt, 0.05);
+      // Bummeln um den Standort (nur optisch), bleibt stehen wenn jemand in der Nähe ist
+      let moving = false;
+      if (!near && n.id !== 'wache') {
+        u.ang += dtc * 0.25;
+        const tx = u.hx + Math.cos(u.ang * 1.3 + n.x) * 0.9, tz = u.hz + Math.sin(u.ang + n.z) * 0.9;
+        const dx = tx - m.position.x, dz = tz - m.position.z, dd = Math.hypot(dx, dz);
+        if (dd > 0.05) {
+          const st = Math.min(dd, dtc * 0.7);
+          m.position.x += dx / dd * st; m.position.z += dz / dd * st; moving = true;
+          const want = Math.atan2(dx, dz); let df = want - m.rotation.y; df = Math.atan2(Math.sin(df), Math.cos(df));
+          m.rotation.y += df * Math.min(1, dtc * 6);
+        }
+      } else if (d < 7) {
+        const target = Math.atan2(p.x - m.position.x, p.z - m.position.z);
         let diff = target - m.rotation.y;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        m.rotation.y += diff * Math.min(1, dt * 5);
+        m.rotation.y += diff * Math.min(1, dtc * 5);
       }
-      m.userData.inner.position.y = Math.sin(t * 2 + n.x) * 0.02;
+      u.mv += ((moving ? 1 : 0) - u.mv) * Math.min(1, dtc * 6);
+      u.ph += dtc * (moving ? 7 : 1.5);
+      const sw = Math.sin(u.ph) * 0.6 * u.mv;
+      u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
+      u.armL.rotation.x = -sw * 0.8 + Math.sin(t * 1.7 + n.x) * 0.04; 
+      u.wave = near ? Math.min(1, u.wave + dtc * 4) : Math.max(0, u.wave - dtc * 3);
+      // Winken mit dem rechten Arm: hochheben und hin- und herschwenken
+      u.armR.rotation.x = sw * 0.8 * (1 - u.wave) - 2.5 * u.wave;
+      u.armR.rotation.z = u.wave * Math.sin(t * 9) * 0.45;
+      u.inner.position.y = Math.abs(Math.sin(u.ph)) * 0.05 * u.mv + Math.sin(t * 2 + n.x) * 0.015;
+      u.body.scale.y = 1 + Math.sin(t * 2.2 + n.z) * 0.012;
+      // Kopf folgt dem Spieler, sonst leichtes Umschauen
+      const look = d < 7 ? Math.atan2(p.x - m.position.x, p.z - m.position.z) - m.rotation.y : Math.sin(t * 0.6 + n.x) * 0.5;
+      u.head.rotation.y += (Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(look), Math.cos(look)))) - u.head.rotation.y) * Math.min(1, dtc * 6);
+      u.head.rotation.x = near ? -0.12 : Math.sin(t * 0.8 + n.z) * 0.05;
+      u.blink -= dtc;
+      const bl = u.blink < 0.12 && u.blink > 0 ? 0.1 : 1;
+      u.eyeL.scale.y = u.eyeR.scale.y = 0.1 * bl;
+      if (u.blink < -0.05) u.blink = 2 + Math.random() * 4;
     }
+    // Umgebungsleben: schwebende Partikel je Gebiet (Glühwürmchen, Glut, Kristallfunkeln, Staub, Seelenlichter)
+    const AMB = { dorf: [[0xf0e070, 0xffffff], 0.5, 0.05, 1.8], wald: [[0xe8e070, 0xb8f090], 0.5, 0.05, 1.6], kristall: [[0xa8d8f0, 0xffffff], 0.4, -0.05, 1.6], glut: [[0xe07030, 0xf0b030], 2.2, -0.8, 1.2], tempel: [[0xd8c080, 0xf0e0b0], 0.6, 0.1, 1.2], schatten: [[0xb8a0e8, 0xe8e0f4], 0.35, 0.1, 1.8] };
+    const am = AMB[theme.id] || AMB.wald;
+    if (Math.random() < dt * 11) {
+      const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 11;
+      spark(p.x + Math.cos(a) * r, 0.2 + Math.random() * am[3], p.z + Math.sin(a) * r, (Math.random() - 0.5) * 0.4, am[1] * (0.4 + Math.random()), (Math.random() - 0.5) * 0.4, am[0][(Math.random() * am[0].length) | 0], 0.06 + Math.random() * 0.05, 2.5 + Math.random() * 3, am[2]);
+    }
+    // Staubwölkchen unter den Füßen beim Rollen
+    if (p.rollT > 0 && Math.random() < dt * 40) spark(p.x, 0.1, p.z, (Math.random() - 0.5) * 1.2, 0.8, (Math.random() - 0.5) * 1.2, 0xd8c8a8, 0.12, 0.35, 2);
     for (const m of portalMeshes) {
       const pt = m.userData.pt;
       m.userData.plane.material.opacity = 0.4 + Math.sin(t * 3) * 0.1;
@@ -658,17 +713,65 @@ export function createRenderer(parent) {
     }
 
     sync(enemies, state.enemies, (e) => makeEnemy(e, theme), (m, e) => {
+      const u = m.userData, dtc = Math.min(dt, 0.05);
+      // Bewegung aus Positionsänderung ableiten (funktioniert auch für Netzwerk-Gegner)
+      const vx = (e.x - u.px) / Math.max(dtc, 1e-3), vz = (e.z - u.pz) / Math.max(dtc, 1e-3);
+      u.px = e.x; u.pz = e.z;
+      const sp = Math.min(8, Math.hypot(vx, vz));
+      u.mv += (Math.min(1, sp / 2.2) - u.mv) * Math.min(1, dtc * 8);
+      u.ph += dtc * (2 + sp * 3.2);
+      u.age += dtc;
       m.position.set(e.x, 0, e.z);
-      m.rotation.y = Math.atan2(p.x - e.x, p.z - e.z);
-      m.userData.inner.position.y = e.aggro ? Math.abs(Math.sin(t * 6 + e.id)) * 0.1 : 0;
-      m.userData.inner.rotation.z = e.aggro ? Math.sin(t * 5 + e.id) * 0.06 : 0;
-      m.userData.flashM.visible = e.hitT > 0 || e.expose > 0;
-      m.userData.flashM.material.color.setHex(e.expose > 0 ? 0xffc820 : 0xffffff);
-      const bar = m.userData.bar;
+      // Blickrichtung: aggressive Gegner zum Spieler, ruhige sehen sich um
+      const face = e.aggro ? Math.atan2(p.x - e.x, p.z - e.z) : Math.sin(t * 0.4 + e.id * 1.7) * 1.4 + e.id;
+      let df = face - m.rotation.y; df = Math.atan2(Math.sin(df), Math.cos(df));
+      m.rotation.y += df * Math.min(1, dtc * (e.aggro ? 10 : 2));
+      const inner = u.inner;
+      const w = Math.sin(u.ph);
+      // Laufzyklus: Beine schwingen und heben sich, Körper wippt und lehnt sich in Laufrichtung
+      for (let i = 0; i < u.legs.length; i++) {
+        const L = u.legs[i], s2 = Math.sin(u.ph + (i % 2) * Math.PI + (i >> 1) * 1.1);
+        L.m.position.z = L.z + s2 * 0.16 * u.mv;
+        L.m.position.y = L.y + Math.max(0, Math.cos(u.ph + (i % 2) * Math.PI + (i >> 1) * 1.1)) * 0.07 * u.mv;
+      }
+      const idle = Math.sin(t * 2.1 + e.id * 1.3);
+      let by = Math.abs(w) * 0.09 * u.mv + idle * 0.02;
+      let lean = -0.14 * u.mv, roll = w * 0.07 * u.mv, sx = 1, sy = 1 + idle * 0.025, sz = 1;
+      if (u.floaty) { by = 0.28 + Math.sin(t * 2.2 + e.id) * 0.1 + u.mv * 0.05; roll = Math.sin(t * 1.6 + e.id) * 0.06 + w * 0.04 * u.mv; }
+      // Anlauf-Posen: Brecher bäumt sich auf / stürmt, Schützen blähen sich vor dem Schuss auf
+      if (e.chS === 1) { lean = 0.4; by += 0.08; sy = 1.1; }
+      else if (e.chS === 2) { lean = -0.5; sz = 1.25; sy = 0.88; by = 0; }
+      else if (e.chS === 3) { lean = 0.1; sy = 0.92; sx = 1.06; }
+      if (e.shootT !== undefined && e.shootT < 0.35 && e.shootT > 0 && e.aggro) { const k = 1 - e.shootT / 0.35; sx = sz = 1 + k * 0.18; sy = 1 - k * 0.08; }
+      // Rückstoß bei Treffern
+      const hit = Math.max(0, Math.min(1, (e.hitT || 0) / 0.15));
+      if (hit > 0) { inner.position.z = -0.22 * hit; sy *= 1 - 0.15 * hit; sx *= 1 + 0.1 * hit; lean += 0.25 * hit; } else inner.position.z = 0;
+      // Auftauchen: kurzes Aufpoppen mit Überschwingen
+      const pop = Math.min(1, u.age / 0.4);
+      const ease = pop >= 1 ? 1 : 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2);
+      inner.position.y = by;
+      inner.rotation.x = lean; inner.rotation.z = roll;
+      inner.scale.set(sx * ease, sy * ease, sz * ease);
+      u.flashM.visible = e.hitT > 0 || e.expose > 0;
+      u.flashM.material.color.setHex(e.expose > 0 ? 0xffc820 : 0xffffff);
+      const bar = u.bar;
       bar.visible = e.hp < e.maxHp;
       bar.scale.x = 0.9 * Math.max(0, e.hp / e.maxHp);
       bar.rotation.y = -m.rotation.y + Math.PI / 4;
+    }, (m) => {
+      // Sterbeanimation statt sofortigem Verschwinden
+      if (m.userData.flashM) { m.userData.flashM.visible = true; m.userData.flashM.material.color.setHex(0xffffff); m.userData.bar.visible = false; }
+      dying.push({ m, t: 0, spin: (Math.random() - 0.5) * 8 });
+      burst(m.position.x, m.position.z, 12, [0xe9d8b0, shade(theme.enemy, 1.1)], 3, 3, 0.12, 0.5, 0.6);
     });
+    for (let i = dying.length - 1; i >= 0; i--) {
+      const d = dying[i]; d.t += Math.min(dt, 0.05);
+      const k = Math.min(1, d.t / 0.45), inn = d.m.userData.inner;
+      inn.scale.set(1 + k * 0.35, Math.max(0.02, 1 - k * k), 1 + k * 0.35);
+      inn.rotation.y = d.spin * k; inn.rotation.x = -0.5 * k;
+      if (d.m.userData.flashM) d.m.userData.flashM.material.opacity = 0.6 * (1 - k);
+      if (k >= 1) { scene.remove(d.m); dying.splice(i, 1); }
+    }
     sync(shots, state.shots, makeFire, (m, sh) => {
       m.position.set(sh.x, 0.8, sh.z);
       m.rotation.y = t * 8;

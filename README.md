@@ -154,3 +154,9 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Cloud-Speicherstand meldet die höchste Stufe über alle Arten, damit die Firestore-Regel „Stufe nie kleiner“ beim Wechsel nicht greift.
 - **Wichtig**: `firestore.rules` wurde auf Stufe ≤ 100 geändert; die Regeln müssen wie bisher manuell in der Firebase-Konsole eingefügt werden, sonst lehnt Firestore Stände über Stufe 50 ab (lokal wird weiter gespeichert).
 - Nicht getestet: Wechsel gegen die echte Cloud.
+
+## Mehr Leben: Animationen für Gegner und NPCs
+- **Gegner**: Laufzyklus (Beine schwingen und heben sich, Körper wippt und lehnt sich in Laufrichtung), Atmen im Stand, schwebende Wesen (Sandgeist, Splitterkern, Seelenflüsterer, Blütenschütze, Runenkultist) schweben und wiegen sich, ruhige Gegner sehen sich um, aggressive drehen sich zum Spieler, Auftauchen mit Überschwingen, Rückstoß und Quetschen bei Treffern, Schützen blähen sich vor dem Schuss auf, Brecher bäumen sich auf und stürmen gestreckt, **Sterbeanimation** (Quetschen, Drehen, Staubwolke).
+- **NPCs**: Gelenke (Hüfte, Schultern, Kopf) – sie bummeln kleine Runden, bleiben stehen, wenn man nah ist, **winken**, drehen den Kopf zum Spieler, atmen und blinzeln.
+- **Umgebung**: schwebende Partikel je Gebiet (Glühwürmchen im Dorf/Wald, Glut in der Glutkluft, Kristallfunkeln, Staub im Tempel, Seelenlichter im Schattenreich), Staub beim Rollen.
+- Grenzen: NPC-Bummeln ist nur optisch (Gesprächsreichweite bleibt am Standort); Gegner-Animationen werden bei Mitspielern aus Positionsänderungen abgeleitet (Brecher-Haltungen nur beim Host/Solo exakt); es gibt weiterhin **keinen Ton**.
