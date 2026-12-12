@@ -181,3 +181,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Abschalten: `?rtc=off`. STUN: Google/Cloudflare (öffentlich, ohne Konto). Es gibt **keinen TURN-Server**, daher klappt es nicht in jedem Netz direkt.
 - Test: `RTC=1 NET=mqtt BROKER=ws://localhost:18830 node test/lobby-tabs.mjs` (zwei echte Tabs: Verbindung steht, Broker-Verkehr danach nur noch ~2 Pakete/3 s). Mit echten Geräten in verschiedenen Netzen noch nicht getestet.
 - Interpolation (Update): Verzögerung bei direkter WebRTC-Verbindung nur 0,07 s, über den Broker 0,14 s; Angleichung sanft; Vorausberechnung max. 0,3 s.
+
+### Titelmusik
+- „Beneath The Cavern Floor“ (`public/titelsong.mp3`, ~3 min, Schleife) läuft auf dem Startbildschirm und blendet beim Spielstart weich aus; im Pausenmenü und im Spiel ist es still.
+- Einstellungen → „Titelmusik“: Aus / Leise / Normal / Laut (wird gespeichert).
+- Browser erlauben Ton erst nach der ersten Eingabe (Klick/Taste); davor startet die Musik automatisch, sobald man etwas anklickt.

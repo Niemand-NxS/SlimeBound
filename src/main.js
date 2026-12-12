@@ -30,12 +30,12 @@ const input = createInput($('game'), slots);
 
 // ---------- Startbildschirm, Pause-Menü, Einstellungen ----------
 const SKEY = 'mucoria.settings.v1';
-const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0 };
+const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0, music: 0.5 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch { /* egal */ }
 let menuOpen = true; // Spiel pausiert, solange das Menü offen ist
 function applySettings() {
   $('s-vig').value = String(settings.vig); $('s-shadow').value = String(settings.shadow); $('s-res').value = String(settings.res);
-  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help);
+  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help); $('s-music').value = String(settings.music);
   renderer.setQuality({ shadows: !!+settings.shadow, res: +settings.res });
   $('help').style.display = +settings.help ? 'block' : 'none';
   $('dmg').style.display = +settings.dmg ? '' : 'none';
@@ -98,13 +98,25 @@ $('cgo').addEventListener('click', () => {
   showMenu(false);
 });
 $('start').addEventListener('change', () => {
-  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value;
+  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value; settings.music = +$('s-music').value;
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* egal */ }
   applySettings();
 });
 setInterval(() => { if (menuOpen && !$('startmain').hidden) showMenu(true, menuStarted); }, 1500);
 $('pausebtn').addEventListener('click', () => { if (!menuOpen) showMenu(true); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.isOpen()) showMenu(!menuOpen); });
+
+// ---------- Titelmusik: läuft nur auf dem Startbildschirm (nicht im Pausenmenü/Spiel), blendet weich ein/aus ----------
+const bgm = new Audio(import.meta.env.BASE_URL + 'titelsong.mp3');
+bgm.loop = true; bgm.preload = 'none'; bgm.volume = 0;
+const musicWant = () => (menuOpen && !menuStarted && $('start').style.display !== 'none' ? +settings.music || 0 : 0);
+setInterval(() => {
+  const w = musicWant();
+  if (w > 0 && bgm.paused) bgm.play().catch(() => { /* Browser erlaubt Ton erst nach erster Eingabe */ });
+  bgm.volume = Math.max(0, Math.min(1, bgm.volume + Math.max(-0.04, Math.min(0.02, w - bgm.volume))));
+  if (w === 0 && bgm.volume < 0.005 && !bgm.paused) bgm.pause();
+}, 100);
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (musicWant() > 0 && bgm.paused) bgm.play().catch(() => {}); }, { once: false, passive: true });
 
 let run = 0;
 // ---------- Mehrspieler ----------
@@ -378,4 +390,4 @@ showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__mucoria = { get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
+window.__mucoria = { music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
