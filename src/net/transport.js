@@ -95,13 +95,14 @@ export class RtdbTransport extends Emitter {
     this.me = m.ref(this.db, `${base}/players/${this.uid}`);
     m.onDisconnect(this.me).remove();
     const joinedAt = Date.now();
+    this.unsubs.push(m.onValue(m.ref(this.db, '.info/connected'), (snap) => { this.connected = !!snap.val(); this.emit('conn', this.connected); }));
     this.unsubs.push(m.onValue(m.ref(this.db, `${base}/players`), (snap) => {
       const v = snap.val() || {};
       const gone = [...this.peers.keys()].filter((k) => !(k in v) || k === this.uid);
       for (const k of gone) { this.peers.delete(k); this.emit('bye', k); }
       for (const [k, st] of Object.entries(v)) if (k !== this.uid) this.peers.set(k, st);
       this.emit('peers', this.peers);
-    }));
+    }, (err) => this.emit('error', err)));
     this.unsubs.push(m.onValue(m.ref(this.db, `${base}/world`), (snap) => { const w = snap.val(); if (w && w.host !== this.uid) this.emit('world', w, w.host); }));
     this.msgs = m.ref(this.db, `${base}/msgs`);
     this.unsubs.push(m.onChildAdded(m.query(this.msgs, m.limitToLast(50)), (snap) => {

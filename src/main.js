@@ -115,6 +115,7 @@ let netSession = null;
 let partyCode = '';
 try { partyCode = sessionStorage.getItem('mucoria.party') || ''; } catch { /* privat */ }
 const hashStr = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+let netProblem = '';
 let lobbyN = 1;
 try { lobbyN = Math.max(1, parseInt(sessionStorage.getItem('mucoria.lobby') || '1', 10) || 1); } catch { /* egal */ }
 let lastGo = null; // zuletzt in der Lobby gestarteter Dungeon eines Mitspielers
@@ -141,6 +142,10 @@ async function startNet(s) {
   }
   if (state !== s) { ses.leave(); return; } // inzwischen woanders
   netSession = ses;
+  if (tr instanceof RtdbTransport) {
+    tr.on('error', (e) => { netProblem = /permission/i.test(String(e && (e.code || e.message))) ? 'Zugriff verweigert (Datenbank-Regeln)' : 'Datenbankfehler'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); });
+    setTimeout(() => { if (netSession === ses && !tr.connected) { netProblem = 'keine Verbindung zur Datenbank'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); } }, 8000);
+  }
   ses.onGo = (g) => { lastGo = { ...g, at: Date.now() }; if (state.mode === 'village') toast(`${g.name} startet ${themeById(g.theme)?.name || 'einen Dungeon'}${g.variant === 'bossjagd' ? ' (Boss-Jagd)' : g.variant === 'endlos' ? ' (Endlos)' : ''} – im Portal-Menü kannst du beitreten.`, 5000); };
   setTimeout(() => {
     if (netSession !== ses || !ses.full) return;
@@ -210,7 +215,7 @@ ensureSignedIn()
       toast('Spielstand aus der Cloud geladen');
     }
   })
-  .catch(() => { $('net').textContent = 'Solo (offline)'; });
+  .catch((e) => { $('net').textContent = 'Solo (offline)'; toast(/operation-not-allowed|admin-restricted/.test(String(e && e.code)) ? 'Mehrspieler aus: Anonyme Anmeldung ist in Firebase nicht aktiviert.' : 'Mehrspieler aus: Anmeldung fehlgeschlagen (' + ((e && e.code) || 'Netzwerk') + ').', 8000); });
 
 function nearestEnemy(s) {
   const p = s.player;
@@ -348,7 +353,7 @@ function frame(now) {
   if (netSession) {
     netSession.update(state, dt);
     const n = netSession.active().length;
-    $('net').textContent = state.mode === 'village' ? `Lobby ${lobbyN} · ${n + 1}/5 Spieler online` : `Gruppe ${n + 1}/5${state.netMode ? ' · ' + (state.netMode === 'host' ? 'Host' : 'Mitspieler') : ''}`;
+    $('net').textContent = netProblem ? `Nur lokal · ${netProblem}` : state.mode === 'village' ? `Lobby ${lobbyN} · ${n + 1}/5 Spieler online` : `Gruppe ${n + 1}/5${state.netMode ? ' · ' + (state.netMode === 'host' ? 'Host' : 'Mitspieler') : ''}`;
   }
   const rl = state.remotes || [];
   for (const r of rl) {
