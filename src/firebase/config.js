@@ -10,6 +10,8 @@ export const firebaseConfig = {
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: env.VITE_FIREBASE_APP_ID,
+  // Realtime Database: Adresse steht in der Konsole über den Daten (bei Region Europa: ...europe-west1.firebasedatabase.app)
+  databaseURL: env.VITE_FIREBASE_DATABASE_URL || undefined,
 };
 
 export const useEmulators = env.VITE_USE_EMULATORS === 'true';
