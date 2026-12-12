@@ -11,8 +11,9 @@ const SEND_HZ = 15;
 const WORLD_HZ = 10;
 const FULL_EVERY = 2;
 const STALE = 10; // Sekunden ohne Paket bis „veraltet“, doppelt so lange bis zum Entfernen (Tab im Hintergrund, WLAN-Aussetzer)
-const DELAY = 0.18; // Wiedergabe-Verzögerung: schluckt Schwankungen über den öffentlichen Broker
-const EXTRAP = 0.4;
+const DELAY = 0.14; // Wiedergabe-Verzögerung über den Broker (schluckt Schwankungen)
+const DELAY_DIRECT = 0.07; // bei direkter WebRTC-Verbindung: kaum Schwankung, also kaum Verzögerung
+const EXTRAP = 0.3;
 const r2 = (v) => Math.round(v * 100) / 100;
 
 export class Session {
@@ -202,6 +203,8 @@ export class Session {
     s.remotes = [];
     s.others = [];
     for (const p of peers) {
+      const want = this.tr.links && this.tr.links.get(p.id)?.open ? DELAY_DIRECT : DELAY;
+      p.buf.delay += (want - p.buf.delay) * Math.min(1, dt * 2); // sanft angleichen, kein Ruck
       const smp = p.buf.sample(now - (p.off ?? 0));
       if (!smp) continue;
       s.remotes.push({ id: p.id, x: smp.x, z: smp.z, fa: smp.fa, extrap: smp.extrap, ...p.meta });
