@@ -75,7 +75,7 @@ export class Session {
       p.offs.push(now - st.t);
       if (p.offs.length > 40) p.offs.shift();
       p.off = Math.min(...p.offs);
-      p.meta = { name: String(st.nm || '').slice(0, 16), lv: Math.max(1, Math.min(50, st.lv | 0)), hp: st.hp, mh: st.mh, sh: st.sh, ht: st.ht, sc: typeof st.sc === 'string' ? st.sc.slice(0, 8) : '', g: st.g, rl: st.rl, md: st.md };
+      p.meta = { name: String(st.nm || '').slice(0, 16), lv: Math.max(1, Math.min(100, st.lv | 0)), hp: st.hp, mh: st.mh, sh: st.sh, ht: st.ht, sc: typeof st.sc === 'string' ? st.sc.slice(0, 8) : '', g: st.g, rl: st.rl, md: st.md };
       let ok = true;
       if (this.s && this.isHost()) ok = this._plausible(p, st);
       if (ok) p.buf.push({ seq: st.seq, t: st.t, x: st.x, z: st.z, vx: st.vx || 0, vz: st.vz || 0, fa: st.fa || 0 });

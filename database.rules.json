@@ -14,7 +14,7 @@
         "players": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid && $room.matches(/^[a-z0-9_]{1,60}$/)",
-            ".validate": "newData.hasChildren(['seq','t','x','z','lv','md']) && newData.child('lv').isNumber() && newData.child('lv').val() >= 1 && newData.child('lv').val() <= 50 && newData.child('x').isNumber() && newData.child('z').isNumber() && newData.child('x').val() > -10 && newData.child('x').val() < 100 && newData.child('z').val() > -10 && newData.child('z').val() < 100 && newData.child('nm').isString() && newData.child('nm').val().length <= 16"
+            ".validate": "newData.hasChildren(['seq','t','x','z','lv','md']) && newData.child('lv').isNumber() && newData.child('lv').val() >= 1 && newData.child('lv').val() <= 100 && newData.child('x').isNumber() && newData.child('z').isNumber() && newData.child('x').val() > -10 && newData.child('x').val() < 100 && newData.child('z').val() > -10 && newData.child('z').val() < 100 && newData.child('nm').isString() && newData.child('nm').val().length <= 16"
           }
         },
         "world": {
