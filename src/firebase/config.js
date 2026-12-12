@@ -11,7 +11,7 @@ export const firebaseConfig = {
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: env.VITE_FIREBASE_APP_ID,
   // Realtime Database: Adresse steht in der Konsole über den Daten (bei Region Europa: ...europe-west1.firebasedatabase.app)
-  databaseURL: env.VITE_FIREBASE_DATABASE_URL || undefined,
+  databaseURL: env.VITE_FIREBASE_DATABASE_URL || "https://hub-infos-default-rtdb.europe-west1.firebasedatabase.app",
 };
 
 export const useEmulators = env.VITE_USE_EMULATORS === 'true';
