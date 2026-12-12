@@ -67,7 +67,6 @@ export class BroadcastTransport extends Emitter {
       else if (m.k === 'hello' && this.state) this.ch.postMessage({ k: 'state', from: this.uid, p: this.state });
     };
     this.ch.postMessage({ k: 'hello', from: this.uid });
-    // Herzschlag: sendet den Zustand auch bei gedrosseltem Hintergrund-Tab weiter, damit man nicht als „weg“ gilt
     this._unload = () => this.leave();
     addEventListener('pagehide', this._unload);
   }
