@@ -126,7 +126,7 @@ async function startNet(s) {
   const inDungeon = s.mode === 'dungeon';
   // Lobby (Hauptinsel) hat bis zu 5 Spieler, danach springt man in die nächste Lobby. Ohne Gruppencode ist der Dungeon-Raum an die Lobby gebunden.
   const room = inDungeon
-    ? `d_${partyCode ? 'c' + hashStr(partyCode).toString(36) : 'L' + lobbyN}_${s.theme.id}_${s.variant}${s.floor}_${s.hour}`
+    ? `d_${partyCode ? 'c' + hashStr(partyCode).toString(36) : 'l' + lobbyN}_${s.theme.id}_${s.variant}${s.floor}_${s.hour}`
     : `village_${lobbyN}`;
   let tr;
   const fb = initFirebase();
