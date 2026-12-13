@@ -186,3 +186,9 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - „Beneath The Cavern Floor“ (`public/titelsong.mp3`, ~3 min, Schleife) läuft auf dem Startbildschirm und blendet beim Spielstart weich aus; im Pausenmenü und im Spiel ist es still.
 - Einstellungen → „Titelmusik“: Aus / Leise / Normal / Laut (wird gespeichert).
 - Browser erlauben Ton erst nach der ersten Eingabe (Klick/Taste); davor startet die Musik automatisch, sobald man etwas anklickt.
+
+### Aktionen der Mitspieler sichtbar
+- Schwung (Angriff), Schuss, Aufschlag/Fähigkeiten-Ring, Heilung und Rolle anderer Spieler werden jetzt bei dir angezeigt: Funken, Ringe, Staub; rollende Mitspieler sind flach gedrückt, kippen und hinterlassen Staub.
+- Technik: kleine, zuverlässige `fx`-Meldungen (nur Darstellung, nichts wird verrechnet; Schaden bleibt Sache des Hosts). Der Empfänger zeigt sie nur, wenn der Absender im gleichen Modus ist; Kamera und eigener Schleim wackeln dabei nicht.
+- Im selben Zug: kompaktere Netzwerkpakete (Spielerzustand ~118 Byte statt ~200, Gegner-Daten in kleinen Häppchen).
+- Test: zwei echte Tabs, Tab B empfing swing/roll/slam/fire von Tab A.

@@ -547,6 +547,26 @@ export function createRenderer(parent) {
           spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
         }
         break;
+      case 'rfx': { // Aktionen anderer Spieler: nur Partikel/Ringe, kein Wackeln der eigenen Kamera
+        if (ev.k === 'roll') burst(ev.x, ev.z, 8, [0xe9c9a0, 0xb89a74], 2.5, 1.5, 0.12, 0.5, 0.1);
+        else if (ev.k === 'swing') {
+          for (let i = 0; i < 10; i++) {
+            const a = Math.atan2(ev.dx, ev.dz) + (Math.random() - 0.5) * 1.8;
+            spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
+          }
+        } else if (ev.k === 'fire') burst(ev.x, ev.z, 6, [ev.color || 0xf0e0a0, 0xffffff], 2.5, 2, 0.1, 0.35, 0.6);
+        else if (ev.k === 'heal') burst(ev.x, ev.z, 16, [ev.color || 0x70e090, 0xf4efe2], 2.5, 3, 0.12, 0.7, -0.2);
+        else if (ev.k === 'slam') {
+          const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ev.color || 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+          r.rotation.x = -Math.PI / 2;
+          r.position.set(ev.x, 0.06, ev.z);
+          r.userData = { life: 0.35, max: ev.r || 3 };
+          scene.add(r);
+          rings.push(r);
+          burst(ev.x, ev.z, 20, [0xb89a74, 0x8a7a60, ev.color || 0xf0a040], 5, 3, 0.16, 0.6, 0.15);
+        }
+        break;
+      }
       case 'windup': // Brecher macht sich bereit zum Ansturm: Staub und rote Funken
         burst(ev.x, ev.z, 10, [0xc8b090, 0xd9573a], 2.5, 1.2, 0.16, 0.5, 0.3);
         break;
@@ -799,6 +819,10 @@ export function createRenderer(parent) {
       u.pv.scale.setScalar(gg);
       u.pv.position.y = 0.6 * gg + (r.rl ? 0 : Math.abs(Math.sin(t * 6 + r.x)) * 0.05 * Math.min(1, Math.hypot(0, 0) + 1));
       u.pv.rotation.y = r.fa || 0;
+      // Rolle: flach gedrückt und kippend, mit Staubspur
+      u.pv.scale.y = r.rl ? gg * 0.6 : gg;
+      u.pv.rotation.x = r.rl ? (t * 18) % (Math.PI * 2) : 0;
+      if (r.rl && Math.random() < 0.35) burst(r.x, r.z, 2, [0xe9c9a0, 0xb89a74], 1.2, 0.8, 0.1, 0.35, 0.1);
       if (u.hat !== (r.ht || '')) { u.hat = r.ht || ''; u.hg.clear(); fillHat(u.hg, u.hat); }
     });
     sync(chests, state.chests, makeChest, (m, c) => {

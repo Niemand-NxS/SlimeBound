@@ -15,6 +15,8 @@ const DELAY = 0.14; // Wiedergabe-Verzögerung über den Broker (schluckt Schwan
 const DELAY_DIRECT = 0.07; // bei direkter WebRTC-Verbindung: kaum Schwankung, also kaum Verzögerung
 const EXTRAP = 0.3;
 const r2 = (v) => Math.round(v * 100) / 100;
+const r1 = (v) => Math.round(v * 10) / 10;
+const CHUNK = 8; // Gegner-Stammdaten pro Paket (kleine Pakete werden seltener beim Übertragen verloren)
 
 export class Session {
   constructor({ transport, uid, clock = () => performance.now() / 1000, name = 'Schleim' }) {
@@ -26,6 +28,9 @@ export class Session {
     this.seq = Date.now(); // Start nach Zeit, damit ein Neuladen nie „alte“ Paketnummern erzeugt
     this.worldSeq = Date.now();
     this.sendT = 0;
+    this.statT = 0;
+    this.statKey = '';
+    this.chunkPos = -1;
     this.worldT = 0;
     this.fullT = 0;
     this.forceFull = true;
@@ -68,7 +73,7 @@ export class Session {
       let p = this.peers.get(id);
       if (!p) {
         if (this.peers.size >= MAX_PLAYERS - 1) { if (this.clock() - this.joinedAt < 3) this.full = true; continue; }
-        p = { id, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), offs: [], recv: now, meta: {}, good: null, tokens: 60, tokT: now, stale: false };
+        p = { id, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), offs: [], recv: now, meta: { name: '', lv: 1, sc: '' }, good: null, tokens: 60, tokT: now, stale: false };
         this.peers.set(id, p);
         this.forceFull = true;
       }
@@ -78,7 +83,17 @@ export class Session {
       p.offs.push(now - st.t);
       if (p.offs.length > 40) p.offs.shift();
       p.off = Math.min(...p.offs);
-      p.meta = { name: String(st.nm || '').slice(0, 16), lv: Math.max(1, Math.min(100, st.lv | 0)), hp: st.hp, mh: st.mh, sh: st.sh, ht: st.ht, sc: typeof st.sc === 'string' ? st.sc.slice(0, 8) : '', g: st.g, rl: st.rl, md: st.md };
+      const m = p.meta;
+      if (st.nm !== undefined) m.name = String(st.nm || '').slice(0, 16);
+      if (st.lv !== undefined) m.lv = Math.max(1, Math.min(100, st.lv | 0));
+      if (st.hp !== undefined) m.hp = st.hp;
+      if (st.mh !== undefined) m.mh = st.mh;
+      if (st.sh !== undefined) m.sh = st.sh;
+      if (st.ht !== undefined) m.ht = st.ht;
+      if (st.sc !== undefined) m.sc = typeof st.sc === 'string' ? st.sc.slice(0, 8) : '';
+      if (st.g !== undefined) m.g = st.g;
+      if (st.rl !== undefined) m.rl = st.rl;
+      if (st.md !== undefined) m.md = st.md;
       let ok = true;
       if (this.s && this.isHost()) ok = this._plausible(p, st);
       if (ok) p.buf.push({ seq: st.seq, t: st.t, x: st.x, z: st.z, vx: st.vx || 0, vz: st.vz || 0, fa: st.fa || 0 });
@@ -106,6 +121,11 @@ export class Session {
     if (m && m.t === 'go') { this.onGo?.({ name: String(m.name || this.peers.get(from)?.meta.name || 'Mitspieler').slice(0, 16), theme: String(m.theme || ''), variant: String(m.variant || 'normal') }); return; }
     if (!s || !m) return;
     const p = this.peers.get(from);
+    if (m.t === 'fx') { // Angriffe/Rollen anderer Spieler nur anzeigen (kein Spielinhalt, nichts wird verrechnet)
+      const f = (v) => (Number.isFinite(+v) ? +v : 0);
+      if (p && ['swing', 'fire', 'slam', 'heal', 'roll'].includes(m.k) && p.meta.md === s.mode) s.events.push({ type: 'rfx', k: m.k, x: f(m.x), z: f(m.z), dx: f(m.dx), dz: f(m.dz), r: Math.min(12, Math.max(0, f(m.r))), color: f(m.c) | 0 });
+      return;
+    }
     if (m.t === 'hit' && this.isHost() && s.netMode === 'host' && p) {
       const now = this.clock();
       p.tokens = Math.min(60, p.tokens + (now - p.tokT) * 40);
@@ -141,20 +161,28 @@ export class Session {
     if (w.seq <= this.hostBuf.lastSeq) return;
     this.hostBuf.lastSeq = w.seq;
     const have = new Map(s.enemies.map((e) => [e.id, e]));
-    const seen = new Set();
-    for (const r of w.en || []) {
-      if (this.killed.has(r.id)) continue;
-      seen.add(r.id);
-      let e = have.get(r.id);
-      if (!e) {
-        e = { id: r.id, kx: 0, kz: 0, hitT: 0, shootT: 99, burn: null, cdA: 0, sumT: 0, busy: 0, net: true, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), x: r.x, z: r.z };
-        s.enemies.push(e);
-      }
-      e.kind = r.k; e.hp = r.hp; e.maxHp = r.mh; e.lvl = r.lv; e.dmg = r.d; e.speed = r.sp; e.aggro = !!r.a; e.boss = r.b; e.phase = r.ph;
-      e.expose = r.ex ? 3 : 0; e.r = r.r; e.xp = r.xp; e.gold = r.g; e.room = r.rm;
-      e.buf.push({ seq: w.seq, t: w.t, x: r.x, z: r.z });
+    const mk = (id, x, z) => {
+      const e = { id, kx: 0, kz: 0, hitT: 0, shootT: 99, burn: null, cdA: 0, sumT: 0, busy: 0, net: true, buf: new InterpBuffer({ delay: DELAY, maxExtrap: EXTRAP }), x, z, addSeq: w.seq };
+      s.enemies.push(e); have.set(id, e);
+      return e;
+    };
+    // Stammdaten (Häppchen)
+    for (const r of w.st || []) {
+      if (this.killed.has(r[0])) continue;
+      const e = have.get(r[0]) || mk(r[0], r[2], r[3]);
+      e.kind = r[1]; e.hp = r[4]; e.maxHp = r[5]; e.lvl = r[6]; e.dmg = r[7]; e.speed = r[8]; e.aggro = !!(r[9] & 1); e.expose = r[9] & 2 ? 3 : 0;
+      e.boss = r[10]; e.phase = r[11]; e.r = r[12]; e.xp = r[13]; e.gold = r[14]; e.room = r[15];
+      e.buf.push({ seq: w.seq, t: w.t, x: r[2], z: r[3] });
     }
-    if (w.full) s.enemies = s.enemies.filter((e) => seen.has(e.id) && e.net);
+    // Änderungen (unbekannte Gegner warten auf ihre Stammdaten)
+    for (const r of w.d || []) {
+      const e = have.get(r[0]);
+      if (!e || this.killed.has(r[0])) continue;
+      e.hp = r[3]; e.aggro = !!(r[4] & 1); e.expose = r[4] & 2 ? 3 : 0; e.phase = r[5];
+      e.buf.push({ seq: w.seq, t: w.t, x: r[1], z: r[2] });
+    }
+    // Liste aller Gegner: Verschwundene entfernen (nur wenn sie älter als dieses Paket sind)
+    if (w.ids) { const keep = new Set(w.ids); s.enemies = s.enemies.filter((e) => !e.net || keep.has(e.id) || (e.addSeq ?? 0) >= w.seq); }
     s.eshots = (w.es || []).map((a) => ({ id: a[0], x: a[1], z: a[2], vx: a[3], vz: a[4], life: a[5], dmg: a[6] }));
     s.tele = (w.te || []).map((t) => ({ ...t, kind: t.k, t0: t.t0 }));
     s.netReady = true;
@@ -163,7 +191,12 @@ export class Session {
   // ---------- ausgehend / pro Frame ----------
   // Muss jedes Frame vor dem Verbrauch der Ereignisse aufgerufen werden.
   handleEvents(s) {
+    const group = this.active().length > 0;
     for (const ev of s.events) {
+      if (group && ['swing', 'fire', 'slam', 'heal', 'roll'].includes(ev.type)) {
+        const pl = s.player;
+        this.tr.sendMsg({ t: 'fx', k: ev.type, x: r2(ev.x ?? pl.x), z: r2(ev.z ?? pl.z), dx: r2(ev.dx ?? 0), dz: r2(ev.dz ?? 0), r: r2(ev.r ?? 0), c: ev.color ?? 0 });
+      }
       if (ev.type === 'nethit' && s.netMode === 'client') this.tr.sendMsg({ t: 'hit', to: this.hostId(), id: ev.id, dmg: ev.dmg, crit: !!ev.crit });
       else if (ev.type === 'netburn' && s.netMode === 'client') this.tr.sendMsg({ t: 'burn', to: this.hostId(), id: ev.id, t2: ev.t, dmg: ev.dmg });
       else if (ev.type === 'nethurt' && s.netMode === 'host') this.tr.sendMsg({ t: 'hurt', to: ev.to, dmg: ev.dmg, x: ev.x, z: ev.z });
@@ -223,28 +256,40 @@ export class Session {
     if (this.sendT <= 0) {
       this.sendT = 1 / SEND_HZ;
       const pl = s.player;
-      this.tr.setState({ seq: ++this.seq, ps: this.predictor.seq, t: r2(now), x: r2(pl.x), z: r2(pl.z), vx: r2(pl.vx), vz: r2(pl.vz), fa: r2(Math.atan2(pl.fx, pl.fz)), hp: Math.ceil(pl.hp), mh: pl.maxHp, lv: s.char.level, nm: this.name, sh: s.char.shape, ht: s.char.hat || '', sc: s.char.slime, g: r2(s.stats.growth), rl: pl.rollT > 0 ? 1 : 0, md: s.mode });
+      const o = { seq: ++this.seq, ps: this.predictor.seq, t: r2(now), x: r2(pl.x), z: r2(pl.z), vx: r1(pl.vx), vz: r1(pl.vz), fa: r2(Math.atan2(pl.fx, pl.fz)), hp: Math.ceil(pl.hp), rl: pl.rollT > 0 ? 1 : 0 };
+      // Selten Wechselndes (Name, Form, Hut, Stufe …) nur bei Änderung und einmal pro Sekunde; sonst bleibt das Paket klein
+      const stat = { mh: pl.maxHp, lv: s.char.level, nm: this.name, sh: s.char.shape, ht: s.char.hat || '', sc: s.char.slime, g: r2(s.stats.growth), md: s.mode };
+      const key = JSON.stringify(stat);
+      this.statT -= 1 / SEND_HZ;
+      if (!this.tr.merges || key !== this.statKey || this.statT <= 0) { Object.assign(o, stat); this.statKey = key; this.statT = 1; }
+      this.tr.setState(o);
     }
-    // Gegner-Snapshot (Host, 10 Hz; vollständig alle 2 s oder bei Änderungen der Gruppe)
+    // Gegner-Snapshot (Host, 10 Hz): kleine Änderungspakete + rotierend Stammdaten in Häppchen
     if (s.netMode === 'host') {
       this.worldT -= dt;
       this.fullT -= dt;
       if (this.worldT <= 0) {
         this.worldT = 1 / WORLD_HZ;
-        const full = this.forceFull || this.fullT <= 0;
-        if (full) { this.fullT = FULL_EVERY; this.forceFull = false; }
-        this.tr.setWorld(this._build(s, full, now));
+        if (this.forceFull) { this.forceFull = false; this.chunkPos = 0; }
+        else if (this.chunkPos < 0 && this.fullT <= 0) this.chunkPos = 0;
+        this.tr.setWorld(this._build(s, now));
       }
     }
   }
 
-  _build(s, full, now) {
-    const list = (full ? s.enemies : s.enemies.filter((e) => e.aggro));
-    return {
-      seq: ++this.worldSeq, t: r2(now), full,
-      en: list.map((e) => ({ id: e.id, k: e.kind, x: r2(e.x), z: r2(e.z), hp: e.hp, mh: e.maxHp, lv: e.lvl ?? 1, d: r2(e.dmg ?? 1), sp: e.speed ?? 0, a: e.aggro ? 1 : 0, b: e.boss || 0, ph: e.phase || 1, ex: e.expose > 0 ? 1 : 0, r: e.r ?? 0.55, xp: e.xp ?? 0, g: e.gold ?? 0, rm: e.room ?? 0 })),
-      es: s.eshots.map((a) => [a.id, r2(a.x), r2(a.z), r2(a.vx), r2(a.vz), r2(a.life), r2(a.dmg)]),
-      te: s.tele.map((t) => ({ id: t.id, k: t.kind, x: r2(t.x), z: r2(t.z), r: t.r ?? 0, dx: t.dx ?? 0, dz: t.dz ?? 0, len: t.len ?? 0, w: t.w ?? 0, t: r2(t.t), t0: t.t0 ?? 1 })),
-    };
+  // Änderungsdaten: [id,x,z,hp,flags,phase] nur für aktive Gegner. Stammdaten: [id,art,x,z,hp,maxhp,stufe,schaden,tempo,flags,boss,phase,radius,xp,gold,raum] in Häppchen.
+  _build(s, now) {
+    const w = { seq: ++this.worldSeq, t: r2(now), d: [] };
+    for (const e of s.enemies) if (e.aggro) w.d.push([e.id, r1(e.x), r1(e.z), r1(e.hp), 1 | (e.expose > 0 ? 2 : 0), e.phase || 1]);
+    if (this.chunkPos >= 0) {
+      const all = s.enemies;
+      if (this.chunkPos === 0) w.ids = all.map((e) => e.id);
+      w.st = all.slice(this.chunkPos, this.chunkPos + CHUNK).map((e) => [e.id, e.kind, r2(e.x), r2(e.z), r1(e.hp), e.maxHp, e.lvl ?? 1, r2(e.dmg ?? 1), r2(e.speed ?? 0), (e.aggro ? 1 : 0) | (e.expose > 0 ? 2 : 0), e.boss || 0, e.phase || 1, r2(e.r ?? 0.55), e.xp ?? 0, e.gold ?? 0, e.room ?? 0]);
+      this.chunkPos += CHUNK;
+      if (this.chunkPos >= all.length) { this.chunkPos = -1; this.fullT = FULL_EVERY; }
+    }
+    if (s.eshots.length) w.es = s.eshots.map((a) => [a.id, r2(a.x), r2(a.z), r1(a.vx), r1(a.vz), r1(a.life), r1(a.dmg)]);
+    if (s.tele.length) w.te = s.tele.map((t) => ({ id: t.id, k: t.kind, x: r2(t.x), z: r2(t.z), r: t.r ?? 0, dx: t.dx ?? 0, dz: t.dz ?? 0, len: t.len ?? 0, w: t.w ?? 0, t: r2(t.t), t0: t.t0 ?? 1 }));
+    return w;
   }
 }

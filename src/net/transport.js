@@ -211,6 +211,7 @@ export class RtcMqttTransport extends MqttTransport {
     super(uid, urls);
     this.links = new Map(); this.early = new Map(); this.retry = new Map(); this.recent = new Set();
     this.rtcOk = typeof RTCPeerConnection === 'function';
+    this.merges = this.rtcOk; // Spielerzustand darf als Teil-Paket gesendet werden (Empfänger führt zusammen)
   }
   rtcCount() { let n = 0; for (const L of this.links.values()) if (L.open) n++; return n; }
   async join(room) {
@@ -296,7 +297,7 @@ export class RtcMqttTransport extends MqttTransport {
   _recv(id, data) {
     let d; try { d = JSON.parse(data); } catch { return; }
     if (!d || typeof d !== 'object') return;
-    if (d.k === 's' && d.v) { this.peers.set(id, d.v); this.seen.set(id, Date.now()); this.emit('peers', this.peers); }
+    if (d.k === 's' && d.v) { this.peers.set(id, { ...(this.peers.get(id) || {}), ...d.v }); this.seen.set(id, Date.now()); this.emit('peers', this.peers); }
     else if (d.k === 'w' && d.v && d.v.host !== this.uid) this.emit('world', d.v, d.v.host);
     else if (d.k === 'm' && d.v) { if (d.v.to && d.v.to !== this.uid) return; this.emit('msg', d.v, d.v.from || id); }
   }
@@ -314,9 +315,10 @@ export class RtcMqttTransport extends MqttTransport {
   }
   setState(o) {
     if (!this.rtcOk) return super.setState(o);
-    this.state = o;
+    this._full = { ...(this._full || {}), ...o }; // vollständiger Zustand für Broker/Nachzügler
+    this.state = this._full;
     const all = this._direct('s', o, false);
-    if (!all || Date.now() - (this._lastPub || 0) > 2000) super.setState(o);
+    if (!all || Date.now() - (this._lastPub || 0) > 2000) super.setState(this._full);
   }
   setWorld(o) {
     if (!this.rtcOk) return super.setWorld(o);
