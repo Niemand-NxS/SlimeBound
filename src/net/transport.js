@@ -134,7 +134,8 @@ export class RtdbTransport extends Emitter {
 // und senden. Für ein Hobbyspiel ok, kein Schutz vor Manipulation (der Host-Vertrauens-Ansatz gilt ohnehin).
 export const MQTT_URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 export class MqttTransport extends Emitter {
-  constructor(uid, urls = MQTT_URLS) { super(); this.uid = uid; this.urls = [].concat(urls); this.peers = new Map(); this.seen = new Map(); this.connected = false; }
+  constructor(uid, urls = MQTT_URLS) { super(); this.uid = uid; this.urls = (typeof window !== 'undefined' && window.NXS_NET ? window.NXS_NET.mq([].concat(urls)) : [].concat(urls)); // NxS-Net: erst Relay, direkt wird nebenbei getestet
+    this.peers = new Map(); this.seen = new Map(); this.connected = false; }
   _topic(s) { return `nxs/mucoria/v1/${this.room}/${s}`; }
   async join(room) {
     const mod = await import('mqtt');
@@ -150,6 +151,7 @@ export class MqttTransport extends Emitter {
           c.once('connect', () => { clearTimeout(t); resolve(c); });
           c.once('error', (e) => { clearTimeout(t); c.end(true); reject(e); });
         });
+        if (typeof window !== 'undefined' && window.NXS_NET && !window.NXS_NET.isRelay(url)) window.NXS_NET.set('mq', true);
         break;
       } catch (e) { last = e; }
     }
