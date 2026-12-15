@@ -239,7 +239,7 @@ export class RtcMqttTransport extends MqttTransport {
   _sig(id, kind, data) { if (this.c && this.connected) this.c.publish(this._topic('m'), JSON.stringify({ rtc: 1, to: id, from: this.uid, kind, data }), { qos: 0 }); }
   _make(id, initiator) {
     this._drop(id, 0);
-    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const pc = new RTCPeerConnection({ iceServers: (typeof window !== 'undefined' && window.NXS_NET ? window.NXS_NET.iceNow() : ICE) });
     const L = { pc, u: null, r: null, open: false, pend: this.early.get(id) || [], t: Date.now() };
     this.early.delete(id);
     this.links.set(id, L);
