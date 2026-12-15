@@ -3,7 +3,7 @@
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
-import { getDatabase, connectDatabaseEmulator } from 'firebase/database';
+import { getDatabase, connectDatabaseEmulator, goOffline } from 'firebase/database';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { firebaseConfig, useEmulators, isFirebaseConfigured } from './config.js';
 
@@ -36,7 +36,7 @@ export function initFirebase() {
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
   }
 
-  services = { app, auth, firestore, rtdb, functions };
+  services = { app, auth, firestore, rtdb, functions, rtdbRelay: relay };
   return services;
 }
 
@@ -73,4 +73,16 @@ export async function ensureSignedIn() {
     if (viaRelay === false) N.set('fb', true);
     return u;
   }
+}
+
+// Datenbank-Weg wechseln (Relay <-> direkt), falls die Realtime Database über den gewählten Weg nicht verbindet.
+// Die Anmeldung bleibt dieselbe, nur die Adresse der Datenbank ändert sich.
+export function swapRtdb() {
+  const s = services, N = net();
+  if (!s || !N || !N.cf) return null;
+  const toRelay = !s.rtdbRelay;
+  try { goOffline(s.rtdb); } catch { /* egal */ }
+  s.rtdb = getDatabase(s.app, toRelay ? N.cf + '?ns=hub-infos-default-rtdb' : firebaseConfig.databaseURL);
+  s.rtdbRelay = toRelay;
+  return s.rtdb;
 }

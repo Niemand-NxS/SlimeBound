@@ -7,7 +7,7 @@ import { createUI } from './ui.js';
 import { ensureQuests, questProgress, themeById } from './game/town.js';
 import { Session } from './net/session.js';
 import { BroadcastTransport, RtdbTransport, MqttTransport, RtcMqttTransport } from './net/transport.js';
-import { initFirebase } from './firebase/index.js';
+import { initFirebase, swapRtdb } from './firebase/index.js';
 import { loadLocal, saveLocal, saveRemote, loadRemote } from './save.js';
 import { HOUR_MS, themeForHour } from './game/theme.js';
 import { createRenderer } from './game/render.js';
@@ -128,6 +128,7 @@ let partyCode = '';
 try { partyCode = sessionStorage.getItem('mucoria.party') || ''; } catch { /* privat */ }
 const hashStr = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 let netProblem = '';
+let rtdbSwapped = false; // Datenbank-Weg (Relay/direkt) wird pro Seitenaufruf höchstens einmal gewechselt
 let lobbyN = 1;
 try { lobbyN = Math.max(1, parseInt(sessionStorage.getItem('mucoria.lobby') || '1', 10) || 1); } catch { /* egal */ }
 let lastGo = null; // zuletzt in der Lobby gestarteter Dungeon eines Mitspielers
@@ -160,7 +161,8 @@ async function startNet(s) {
   }
   if (tr instanceof RtdbTransport) {
     tr.on('error', (e) => { netProblem = /permission/i.test(String(e && (e.code || e.message))) ? 'Zugriff verweigert (Datenbank-Regeln)' : 'Datenbankfehler'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); });
-    setTimeout(() => { if (netSession === ses && !tr.connected) { netProblem = 'keine Verbindung zur Datenbank'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); } }, 8000);
+    tr.on('conn', (c) => { if (c && fb && !fb.rtdbRelay && window.NXS_NET) window.NXS_NET.set('fb', true); });
+    setTimeout(() => { if (netSession === ses && !tr.connected) { if (!rtdbSwapped && swapRtdb()) { rtdbSwapped = true; ses.leave(); netSession = null; s.netMode = null; startNet(s); return; } netProblem = 'keine Verbindung zur Datenbank'; toast('Mehrspieler: ' + netProblem + ' – Mitspieler sind so nicht sichtbar.', 7000); } }, 8000);
   }
   ses.onGo = (g) => { lastGo = { ...g, at: Date.now() }; if (state.mode === 'village') toast(`${g.name} startet ${themeById(g.theme)?.name || 'einen Dungeon'}${g.variant === 'bossjagd' ? ' (Boss-Jagd)' : g.variant === 'endlos' ? ' (Endlos)' : ''} – im Portal-Menü kannst du beitreten.`, 5000); };
   setTimeout(() => {
