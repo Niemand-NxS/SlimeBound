@@ -42,6 +42,7 @@ function applySettings() {
 }
 let menuStarted = false;
 function showMenu(v, started = true) {
+  if (v) { try { if (ui.isOpen()) ui.toggle(false); } catch { /* ui noch nicht erzeugt */ } } // nie zwei Menüs übereinander
   menuOpen = v; menuStarted = started;
   document.body.classList.toggle('menu', v);
   $('start').style.display = v ? 'flex' : 'none';
@@ -104,7 +105,7 @@ $('start').addEventListener('change', () => {
 });
 setInterval(() => { if (menuOpen && !$('startmain').hidden) showMenu(true, menuStarted); }, 1500);
 $('pausebtn').addEventListener('click', () => { if (!menuOpen) showMenu(true); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.isOpen()) showMenu(!menuOpen); });
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (ui.isOpen()) ui.toggle(false); else showMenu(!menuOpen); });
 
 // ---------- Titelmusik: läuft nur auf dem Startbildschirm (nicht im Pausenmenü/Spiel), blendet weich ein/aus ----------
 const bgm = new Audio(import.meta.env.BASE_URL + 'titelsong.mp3');
@@ -392,4 +393,4 @@ showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__mucoria = { music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
+window.__mucoria = { ui, music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };

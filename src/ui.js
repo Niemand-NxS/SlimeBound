@@ -1,7 +1,7 @@
 // Menüs: Charakter und Dorf-Panels (Händler, Schmiede, Magierturm, Gilde, Taverne, Portal). DOM-Schicht, keine Spiellogik.
 import { RARITY, SLOTS, SLOT_KEYS, ABIL, MAX_INV, SLIMES, ANOMALIES } from './game/data.js';
 import { describe, itemValue } from './game/items.js';
-import { xpNeed, sizeName, ownedAbilities, rankOf, ultOf, spendPoint, equipItem, unequipItem, sellItem, setAbility, MAX_LEVEL } from './game/char.js';
+import { xpNeed, sizeName, ownedAbilities, rankOf, ultOf, spendPoint, equipItem, unequipItem, sellItem, setAbility, setSlime, MAX_LEVEL } from './game/char.js';
 import { refreshStats } from './game/sim.js';
 import { THEMES } from './game/theme.js';
 import * as town from './game/town.js';
@@ -21,7 +21,8 @@ export function createUI(root, getState, onChange, hooks = {}) {
   let greet = '';
   let shopCache = { key: '', items: [] };
   const tip = (it) => `<b style="color:${RARITY[it.r].css}">${esc(it.name)}</b><br><small>${RARITY[it.r].name} · Stufe ${it.ilvl}${it.up ? ' · +' + it.up : ''}</small><br>${describe(it).map(esc).join('<br>')}`;
-  const btn = (a, label, on = true) => `<button data-a="${a}" ${on ? '' : 'disabled'}>${label}</button>`;
+  const PRI = /^(smithup|buy|potion|cbuy|rank|donate|meal|go|eq|claim|slime|wear)\b/;
+  const btn = (a, label, on = true) => `<button data-a="${a}"${PRI.test(a) ? ' class="pri"' : ''} ${on ? '' : 'disabled'}>${label}</button>`;
 
   function shopItems(s) {
     const hour = hooks.hour();
@@ -71,6 +72,7 @@ export function createUI(root, getState, onChange, hooks = {}) {
     let b = greet ? `<p class="talk">${esc(greet)}</p>` : '';
     if (panel === 'smith') {
       b += `<p>Verbessern erhöht alle Werte eines Gegenstands um 8 % je Stufe. Maximal +${town.maxUp(c)} (wächst mit dem Dorf).</p>`;
+      b += '<div class="grid">';
       for (const k of SLOT_KEYS) {
         const it = c.equip[k];
         if (!it) continue;
@@ -78,16 +80,19 @@ export function createUI(root, getState, onChange, hooks = {}) {
         const cost = town.upgradeCost(it);
         b += `<div class="slot">${tip(it)}<br>${max ? '<small>Maximal verbessert</small>' : btn('smithup|' + k, `Verbessern (${cost} G)`, c.gold >= cost)}</div>`;
       }
+      b += '</div>';
+      if (!SLOT_KEYS.some((k) => c.equip[k])) b += '<p class="empty">Du trägst nichts, das verbessert werden kann.</p>';
     } else if (panel === 'shop') {
       b += `<div class="tabs">${[['wares', 'Waren'], ['cosm', 'Kosmetik'], ['sell', 'Verkaufen']].map(([k, n]) => `<button data-a="stab|${k}" class="${shopTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
       if (shopTab === 'wares') {
         const pp = town.potionPrice(c);
-        b += `<div class="abrow"><span>Heiltrank (${c.potions}/99) <small>heilt 40 % Leben</small></span>${btn('potion', `Kaufen (${pp} G)`, c.gold >= pp && c.potions < 99)}</div><h3>Heute im Angebot</h3>`;
+        b += `<div class="abrow"><span>Heiltrank (${c.potions}/99) <small>heilt 40 % Leben</small></span>${btn('potion', `Kaufen (${pp} G)`, c.gold >= pp && c.potions < 99)}</div><h3>Heute im Angebot</h3><div class="grid">`;
         const hour = hooks.hour();
         shopItems(s).forEach((it, i) => {
           const sold = c.shop.hour === hour && c.shop.bought.includes(i);
           b += `<div class="slot">${tip(it)}<br>${sold ? '<small>Verkauft</small>' : btn('buy|' + i, `Kaufen (${it.price} G)`, c.gold >= it.price && c.inv.length < MAX_INV)}</div>`;
         });
+        b += '</div>';
       } else if (shopTab === 'cosm') {
         for (const [id, d] of Object.entries(town.COSMETICS)) {
           const own = c.cosmetics.owned.includes(id);
@@ -97,7 +102,9 @@ export function createUI(root, getState, onChange, hooks = {}) {
         b += `<div class="abrow"><span>Standardform / ohne Hut</span>${btn('wear|cube', 'Würfel')}${btn('wear|none', 'Kein Hut')}</div>`;
       } else {
         if (!c.inv.length) b += '<p class="empty">Dein Inventar ist leer.</p>';
+        b += '<div class="grid">';
         for (const it of c.inv) b += `<div class="slot">${tip(it)}<br>${btn('sell|' + it.id, `Verkaufen (${Math.max(1, Math.floor(itemValue(it) * 0.4))} G)`)}</div>`;
+        b += '</div>';
       }
     } else if (panel === 'mage') {
       b += '<p>Rang erhöht den Schaden bzw. die Heilung einer Fähigkeit um 25 % je Rang (max. 5). Ausrüsten im Held-Menü (I).</p>';
@@ -137,11 +144,20 @@ export function createUI(root, getState, onChange, hooks = {}) {
     return b;
   }
 
+  // Kopfzeile fest, Inhalt scrollt; beim Neuzeichnen (z. B. nach einem Kauf) bleibt die Scrollposition erhalten
+  let lastKey = '';
   function render() {
     const s = getState();
     const c = s.char;
+    const key = `${panel}|${tab}|${shopTab}`;
+    const old = root.querySelector('.pbody');
+    const keepTop = old && key === lastKey ? old.scrollTop : 0;
     const body = panel === 'char' ? charBody(s) : townBody(s);
-    root.innerHTML = `<div class="panel box"><div class="head"><b>${PANEL_TITLE[panel]}</b> · ${esc(c.name)} · Stufe ${c.level}${c.level < MAX_LEVEL ? ` (${c.xp}/${xpNeed(c.level)} EP)` : ' (Max)'} · ${sizeName(c.level)} · Gold ${c.gold} · Tränke ${c.potions}<button data-a="close">×</button></div>${body}</div>`;
+    const xpPct = c.level < MAX_LEVEL ? Math.min(100, Math.round((c.xp / xpNeed(c.level)) * 100)) : 100;
+    root.innerHTML = `<div class="panel box"><div class="head"><div class="ttl"><b>${PANEL_TITLE[panel]}</b><small>${esc(c.name)} · Stufe ${c.level}${c.level < MAX_LEVEL ? ` (${c.xp}/${xpNeed(c.level)} EP)` : ' (Max)'} · ${sizeName(c.level)}</small></div><div class="chips"><span class="chip gold">Gold ${c.gold}</span><span class="chip">Tränke ${c.potions}</span></div><button class="x" data-a="close" aria-label="Schließen">×</button></div><div class="xpl"><i style="width:${xpPct}%"></i></div><div class="pbody">${body}</div></div>`;
+    const nb = root.querySelector('.pbody');
+    if (nb) nb.scrollTop = keepTop;
+    lastKey = key;
   }
 
   root.addEventListener('click', (e) => {
@@ -196,10 +212,12 @@ export function createUI(root, getState, onChange, hooks = {}) {
     greet = text;
     open = true;
     root.style.display = 'flex';
+    document.body.classList.add('ui');
+    lastKey = '';
     render();
   }
   function toggle(v = !open) {
-    if (!v) { open = false; root.style.display = 'none'; return; }
+    if (!v) { open = false; root.style.display = 'none'; document.body.classList.remove('ui'); return; }
     show('char');
   }
   window.__uiOpen = () => open;

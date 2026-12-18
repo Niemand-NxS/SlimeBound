@@ -38,9 +38,45 @@ export function createRenderer(parent) {
 
   // ---------- gemeinsame Ressourcen ----------
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  // ---------- 20x20-Texturen für jeden Voxel (hell, damit die Grundfarbe erhalten bleibt; harte Pixel statt Weichzeichnen) ----------
+  const VT = 20;
+  const texCache = [];
+  function voxTex(kind) {
+    if (texCache[kind]) return texCache[kind];
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = VT;
+    const g = cv.getContext('2d');
+    let seed = 1234 + kind * 977;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const px = (x, y, v) => { const c = Math.max(0, Math.min(255, Math.round(v * 255))); g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(x, y, 1, 1); };
+    for (let y = 0; y < VT; y++) {
+      for (let x = 0; x < VT; x++) {
+        let v = 0.9 + (rnd() - 0.5) * 0.16; // feines Rauschen
+        if (kind === 1) v = 0.93 + (((y >> 1) % 2) ? -0.05 : 0.03) + (rnd() - 0.5) * 0.08; // Maserung in Zeilen
+        else if (kind === 2) { // Ziegel/Fliesen mit Fugen
+          const row = Math.floor(y / 5);
+          const xo = (x + (row % 2 ? 5 : 0)) % 10;
+          v = (y % 5 === 0 || xo === 0) ? 0.66 : 0.92 + (rnd() - 0.5) * 0.1;
+        } else if (kind === 3) { // Flecken und Kratzer
+          v = 0.92 + (rnd() - 0.5) * 0.08;
+          if (rnd() < 0.07) v -= 0.18;
+          if (rnd() < 0.04) v += 0.08;
+        }
+        if (x === 0 || y === 0) v -= 0.05; // dezente Kante je Voxelfläche
+        px(x, y, Math.min(1, v));
+      }
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestMipmapNearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    texCache[kind] = t;
+    return t;
+  }
   const matCache = new Map();
   const std = (color) => {
-    if (!matCache.has(color)) matCache.set(color, new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85 }));
+    if (!matCache.has(color)) matCache.set(color, new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85, map: voxTex((color >>> 0) % 4) }));
     return matCache.get(color);
   };
   const basic = (color) => new THREE.MeshBasicMaterial({ color });
@@ -64,7 +100,7 @@ export function createRenderer(parent) {
   slime.add(pivot);
   const shellMat = new THREE.MeshPhysicalMaterial({
     color: SLIME_BODY, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05,
-    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000,
+    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000, map: voxTex(0),
   });
   const shell = new THREE.Mesh(shellGeo, shellMat);
   shell.castShadow = true;
@@ -72,7 +108,7 @@ export function createRenderer(parent) {
   pivot.add(shell);
   const core = new THREE.Mesh(
     unitBox,
-    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true, map: voxTex(3) }),
   );
   core.scale.set(0.46, 0.46, 0.46);
   let slimeKey = 'rot';
@@ -375,7 +411,7 @@ export function createRenderer(parent) {
       }
     }
     addProps(L, wd, t);
-    const mesh = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.95 }), L.length);
+    const mesh = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.95, map: voxTex(3) }), L.length);
     const c = new THREE.Color();
     L.forEach((v, i) => {
       m4.compose(v3.set(v.x, v.y, v.z), qI, v3s.set(v.sx, v.sy, v.sz));
@@ -450,9 +486,9 @@ export function createRenderer(parent) {
     const g = new THREE.Group();
     const pv = new THREE.Group();
     g.add(pv);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true }));
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true, map: voxTex(0) }));
     sh.castShadow = true;
-    const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true }));
+    const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true, map: voxTex(3) }));
     co.scale.setScalar(0.46);
     pv.add(sh, co);
     for (const sx of [-1, 1]) {

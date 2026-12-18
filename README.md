@@ -192,3 +192,10 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Technik: kleine, zuverlässige `fx`-Meldungen (nur Darstellung, nichts wird verrechnet; Schaden bleibt Sache des Hosts). Der Empfänger zeigt sie nur, wenn der Absender im gleichen Modus ist; Kamera und eigener Schleim wackeln dabei nicht.
 - Im selben Zug: kompaktere Netzwerkpakete (Spielerzustand ~118 Byte statt ~200, Gegner-Daten in kleinen Häppchen).
 - Test: zwei echte Tabs, Tab B empfing swing/roll/slam/fire von Tab A.
+
+### Fehlerbehebung und Menü-Überarbeitung (Dezember)
+- **Schleimart wechseln** ging nicht (`setSlime is not defined`): Import in `src/ui.js` fehlte. Behoben, im Browser getestet (Feuer → Frost).
+- **Schmiede/Händler sprang nach oben** beim Kaufen: Das Panel wurde komplett neu gezeichnet. Jetzt gibt es eine feste Kopfzeile und einen scrollenden Inhaltsbereich (`.pbody`), dessen Position beim Neuzeichnen erhalten bleibt (getestet: Händler 150 px gescrollt → Kauf → weiter 150 px).
+- **Voxel-Texturen**: jeder Voxel (Welt, Modelle, Gegner, Schleim) hat eine 20×20-Pixel-Textur mit harten Pixeln (4 Varianten: Rauschen, Maserung, Ziegel, Flecken), hell gehalten, damit die Farben bleiben.
+- **Menüs ohne Überlappung**: feste Ebenen (HUD 2 < Menü-Knopf 5 < Panel 30 < Hinweis 40 < Startmenü 60 < Charaktererstellung 65). Menü-Knopf wird bei offenem Panel ausgeblendet, Hinweise (Toast) rutschen nach unten bzw. auf dem Handy nach oben, Esc schließt zuerst das Panel, das Pausenmenü schließt offene Panels.
+- **Neues Layout**: Kopfzeile mit Titel, Gold/Tränke-Anzeige und EP-Balken, Waren in Kartenraster, Haupt-Aktionen (Kaufen, Verbessern, Wechseln …) farblich hervorgehoben, auf dem Handy als Bottom-Sheet mit großen Tasten.
