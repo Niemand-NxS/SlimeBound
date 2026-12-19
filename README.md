@@ -222,3 +222,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Neue Datei `src/sfx.js`: alle Effekte werden per WebAudio synthetisiert (keine Audiodateien). Sie hängen an den Sim-Ereignissen: Hieb, Treffer, Rolle, Feuerball, Schlag, Explosion, Heilung, Schaden, Tod, Kill, Levelaufstieg, Items, Truhen, Feuerschalen, Blitz, Boss-Phasen, Portal u. a.
 - Ferne Ereignisse sind leiser (ab ca. 22 Einheiten Abstand stumm). Einstellung „Soundeffekte“ (Aus/Leise/Normal/Laut) im Startmenü.
 - Getestet: Build, `npm test`, Seite lädt ohne Fehler. Nicht getestet: wie es klingt (Sandbox ohne Ton) – Lautstärke/Klang bitte selbst prüfen. Musik im Dorf gibt es noch nicht (nur der Titelsong).
+
+## Fix: Texturvarianten und Bodenfarbe
+- Fehler: Die Kachel für Variante/Drehung wurde aus der lokalen Position im einzelnen Voxel berechnet, daher war sie für jedes Voxel gleich (alle Texturen identisch, nie gedreht). Jetzt kommt sie aus der Weltposition des Voxel-Mittelpunkts.
+- Der Boden hatte Farbvariation pro großer Kachel (1×1, Schachbrett). Jetzt variiert die Farbe pro kleinem Voxel (0,5).
+- Getestet: Build, `npm test`, Screenshot vom Dorf (Variation und Drehung sichtbar, keine Konsolenfehler).

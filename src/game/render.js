@@ -116,7 +116,7 @@ export function createRenderer(parent) {
       sh.uniforms.voxAtlas = { value: voxAtlas };
       sh.uniforms.voxUnit = { value: unit };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float vmat;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
+        .replace('#include <common>', '#include <common>\nattribute float vmat;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;\nvarying vec3 vVc;\nvarying float vInst;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           mat4 vxm = modelMatrix;
           #ifdef USE_INSTANCING
@@ -125,14 +125,22 @@ export function createRenderer(parent) {
           vec3 vxs = vec3(length(vxm[0].xyz), length(vxm[1].xyz), length(vxm[2].xyz));
           vVp = (position + 0.5) * vxs;
           vVn = abs(normal);
-          vVs = vmat;`);
+          vVs = vmat;
+          vVc = vec3(0.0); vInst = 0.0;
+          #ifdef USE_INSTANCING
+            vVc = vxm[3].xyz; vInst = 1.0;
+          #endif`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D voxAtlas;\nuniform float voxUnit;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D voxAtlas;\nuniform float voxUnit;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;\nvarying vec3 vVc;\nvarying float vInst;')
         .replace('#include <map_fragment>', `#include <map_fragment>
           {
             vec2 vuv = (vVn.x > vVn.y && vVn.x > vVn.z) ? vVp.zy : (vVn.y > vVn.z ? vVp.xz : vVp.xy);
             vuv /= voxUnit;
             vec2 tile = floor(vuv + 0.0001);
+            if (vInst > 0.5) { // Instanzen (Welt): Kachel aus der Weltposition des Voxel-Mittelpunkts -> jedes Voxel hat eigene Variante/Drehung
+              vec2 cc = (vVn.x > vVn.y && vVn.x > vVn.z) ? vVc.zy : (vVn.y > vVn.z ? vVc.xz : vVc.xy);
+              tile = floor(cc / voxUnit);
+            }
             float h2 = fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453);
             bool isTop = vVn.y >= max(vVn.x, vVn.z);
             float mat = floor(vVs + 0.5);
@@ -557,6 +565,7 @@ export function createRenderer(parent) {
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
         if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1 && k > 0 && k < nz - 1) continue;
         const c = { x: b.x - b.sx / 2 + (i + 0.5) * cx, y: b.y - b.sy / 2 + (j + 0.5) * cy, z: b.z - b.sz / 2 + (k + 0.5) * cz, sx: cx, sy: cy, sz: cz, color: b.color, mat: b.mat, exact };
+        if (b.mat === M.grass || b.mat === M.dirt || (b.mat === M.stone && b.sx >= 1 && b.sz >= 1)) c.color = shade(b.color, 0.9 + hash(Math.round(c.x * 4) + Math.round(c.y * 8) * 7, Math.round(c.z * 4)) * 0.2); // Farbe pro kleinem Voxel
         cells.push(c);
         if (exact) set.add(key(c.x, c.y, c.z));
       }
@@ -587,8 +596,7 @@ export function createRenderer(parent) {
         const tile = wd.tiles[z * W + x];
         if (tile === T.VOID) continue;
         const k = hash(x, z);
-        let c = shade(t.ground, 0.86 + k * 0.26);
-        if ((x + z) % 2 === 0) c = shade(c, 0.96);
+        const c = shade(t.ground, 0.95 + k * 0.1);
         add(L, x + 0.5, -0.5, z + 0.5, 1, 1, 1, c, grassy ? M.grass : M.stone);
         const layers = Math.min(4, dist[z * W + x]);
         for (let d = 1; d <= layers; d++) add(L, x + 0.5, -0.5 - d, z + 0.5, 1, 1, 1, shade(t.island, 1 - d * 0.07 + (k - 0.5) * 0.1), grassy ? M.dirt : M.stone);
