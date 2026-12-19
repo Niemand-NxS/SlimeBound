@@ -39,48 +39,57 @@ export function createRenderer(parent) {
   // ---------- gemeinsame Ressourcen ----------
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
 
-  // ---------- 6x6-Texturen für jeden Voxel ----------
-  // 16 verschiedene 6x6-Muster in einem Atlas (4x4). Die Textur wird NICHT gestreckt: Ein Muster deckt immer genau einen Voxel
-  // (Welt: 0,5 Einheiten) bzw. 0,25 Einheiten (Modelle) ab und wird abgeschnitten, wenn die Fläche kleiner ist, bzw. wiederholt, wenn sie größer ist.
-  // Jeder Voxel (und jede Kachel großer Flächen) bekommt ein zufälliges Muster.
+  // ---------- 6x6-Texturen je Material ----------
+  // Jedes Material hat zwei 6x6-Muster: Oberseite und Seite (Atlas 6x4 Zellen). Die Textur wird NICHT gestreckt: Ein Muster deckt immer
+  // genau einen Voxel (Welt: 0,5 Einheiten, Modelle: 0,25) ab; kleinere Flächen schneiden es ab, größere wiederholen es.
+  // Zugeordnet wird nach Material (Gras, Erde, Stein, Holz, Bretter, Dach, Laub, Wasser, Glas, Metall), nicht zufällig.
+  // Zufällig ist nur die Drehung/Spiegelung, und nur bei Mustern, die keine Richtung haben (z. B. Gras-Oberseite, Erde, Laub).
   const TEXN = 6;
+  const M = { gen: 0, grass: 1, dirt: 2, stone: 3, wood: 4, plank: 5, roof: 6, leaf: 7, water: 8, glass: 9, metal: 10 };
   const voxAtlas = (() => {
     const cv = document.createElement('canvas');
-    cv.width = cv.height = TEXN * 4;
+    cv.width = TEXN * 6; cv.height = TEXN * 4;
     const g = cv.getContext('2d');
     let seed = 20261219;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    // Zellen 0-7: Muster für Oberseiten (ohne Richtung, dürfen gedreht werden).
-    // Zellen 8-12: Seitenmuster mit Richtung (Bretter, Ziegel, Schichten: nur gespiegelt, nie gedreht), 13-15: richtungslos.
-    const dot = (x, y, v) => { // v: Helligkeitsänderung; y zählt von unten nach oben
-      const c = Math.max(0, Math.min(255, Math.round(Math.min(1, v) * 255)));
-      return c;
+    const n = (a) => (rnd() - 0.5) * a;
+    const pat = (m, top, x, y) => { // Helligkeit 0..1 (y zählt von unten nach oben), wird mit der Grundfarbe multipliziert
+      const edge = x === 0 || y === 0 || x === 5 || y === 5;
+      switch (m) {
+        case M.grass:
+          if (top) return 0.9 + n(0.08) - (rnd() < 0.18 ? 0.16 : 0) + ((x * 3 + y * 5) % 7 === 0 ? 0.06 : 0);
+          return y >= 4 ? 0.98 - (rnd() < 0.35 ? 0.12 : 0) : 0.78 + n(0.06) - (rnd() < 0.12 ? 0.1 : 0);
+        case M.dirt: return (top ? 0.88 : 0.82) + n(0.08) + (rnd() < 0.12 ? 0.1 : 0) - (rnd() < 0.12 ? 0.14 : 0);
+        case M.stone:
+          if (top) return 0.92 + n(0.04) - ((x + y * 2) % 7 === 0 && rnd() < 0.6 ? 0.15 : 0) - (x === 0 || y === 0 ? 0.06 : 0);
+          return 0.92 + n(0.05) - (y % 3 === 0 || x === (y >= 3 ? 0 : 3) ? 0.18 : 0);
+        case M.wood: {
+          if (top) { const d = Math.min(x, y, 5 - x, 5 - y); return d % 2 === 0 ? 0.78 : 0.95; }
+          return 0.92 + n(0.04) - (x % 3 === 1 ? 0.15 : 0) - (rnd() < 0.1 ? 0.1 : 0);
+        }
+        case M.plank:
+          if (top) return 0.93 + n(0.03) - (x % 3 === 0 ? 0.12 : 0);
+          return 0.94 + n(0.03) - (y % 3 === 0 ? 0.2 : 0) - (x === (y >= 3 ? 2 : 5) && y % 3 === 1 ? 0.1 : 0);
+        case M.roof: {
+          const row = y >> 1;
+          return 0.93 + n(0.03) - (y % 2 === 0 ? 0.22 : 0) - (x === (row % 2 ? 1 : 4) && y % 2 === 1 ? 0.18 : 0);
+        }
+        case M.leaf: return 0.9 + n(0.07) - (((x >> 1) + (y >> 1) * 2) % 3 === 0 ? 0.12 : 0) + (rnd() < 0.1 ? 0.08 : 0);
+        case M.water: return 0.92 + n(0.02) + ((x + y) % 6 < 2 ? 0.06 : 0) - ((x + y) % 6 === 3 ? 0.06 : 0);
+        case M.glass: return 0.96 - (edge ? 0.12 : 0) + (x === y ? 0.04 : 0);
+        case M.metal: return 0.95 + n(0.02) - (x === 0 || y === 0 ? 0.06 : 0);
+        default: return 0.93 + n(0.08);
+      }
     };
-    for (let i = 0; i < 16; i++) {
-      const row = Math.floor(i / 4), ox = (i % 4) * TEXN, oy = (3 - row) * TEXN, base = 0.9 + rnd() * 0.06;
-      for (let y = 0; y < TEXN; y++) {
-        for (let x = 0; x < TEXN; x++) {
-          let v = base + (rnd() - 0.5) * 0.1;
-          switch (i) {
-            case 1: v -= rnd() < 0.2 ? 0.2 : 0; break; // dunkle Punkte
-            case 2: v += (x * 7 + y * 3) % 5 === 0 ? 0.08 : (rnd() < 0.12 ? -0.16 : 0); break; // Halme
-            case 3: v -= ((x >> 1) + (y >> 1)) % 2 ? 0.08 : 0; break; // grobes Schachbrett
-            case 4: v -= (x + y) % 4 === 0 ? 0.12 : 0; break; // diagonale Sprenkel
-            case 5: v -= ((x >> 1) * 5 + (y >> 1) * 3) % 4 === 0 ? 0.14 : 0; break; // Flecken
-            case 6: v -= (x % 3 === 1 && y % 3 === 1) ? 0.16 : 0; break; // Raster
-            case 7: v -= (x === 0 || y === 0 || x === 5 || y === 5) ? 0.1 : 0; break; // Kante
-            case 8: v -= (y % 2 === 0 ? 0.13 : 0) + ((x + (y >> 1) * 3) % 6 === 0 && y % 2 ? 0.14 : 0); break; // Bretter
-            case 9: v -= (y % 3 === 0 || (x + (y >= 3 ? 3 : 0)) % 6 === 0) ? 0.17 : 0; break; // Ziegel
-            case 10: v -= (x % 3 === 0 ? 0.13 : 0) + ((y * 5 + (x >> 1) * 7) % 11 === 0 ? 0.1 : 0); break; // senkrechte Bretter
-            case 11: v -= (y === 2 || y === 5 || x === ((y > 2) ? 1 : 4)) ? 0.15 : 0; break; // Steinblöcke
-            case 12: v -= (y === 1 || y === 3 || y === 4 ? 0.08 : 0) + (y === 0 ? 0.14 : 0); break; // Schichten
-            case 14: v -= rnd() < 0.18 ? 0.18 : 0; break;
-            case 15: v -= rnd() < 0.3 ? (0.06 + rnd() * 0.14) : 0; break; // Geröll
-            default: break;
+    for (let m = 0; m <= 10; m++) {
+      for (let k = 0; k < 2; k++) {
+        const idx = m * 2 + k, ox = (idx % 6) * TEXN, oy = (3 - Math.floor(idx / 6)) * TEXN;
+        for (let y = 0; y < TEXN; y++) {
+          for (let x = 0; x < TEXN; x++) {
+            const c = Math.max(0, Math.min(255, Math.round(Math.min(1, pat(m, k === 0, x, y)) * 255)));
+            g.fillStyle = `rgb(${c},${c},${c})`;
+            g.fillRect(ox + x, oy + (TEXN - 1 - y), 1, 1);
           }
-          const c = dot(x, y, v);
-          g.fillStyle = `rgb(${c},${c},${c})`;
-          g.fillRect(ox + x, oy + (TEXN - 1 - y), 1, 1);
         }
       }
     }
@@ -97,7 +106,7 @@ export function createRenderer(parent) {
       sh.uniforms.voxAtlas = { value: voxAtlas };
       sh.uniforms.voxUnit = { value: unit };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float vseed;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
+        .replace('#include <common>', '#include <common>\nattribute float vmat;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           mat4 vxm = modelMatrix;
           #ifdef USE_INSTANCING
@@ -106,7 +115,7 @@ export function createRenderer(parent) {
           vec3 vxs = vec3(length(vxm[0].xyz), length(vxm[1].xyz), length(vxm[2].xyz));
           vVp = (position + 0.5) * vxs;
           vVn = abs(normal);
-          vVs = vseed;`);
+          vVs = vmat;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform sampler2D voxAtlas;\nuniform float voxUnit;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
         .replace('#include <map_fragment>', `#include <map_fragment>
@@ -114,29 +123,23 @@ export function createRenderer(parent) {
             vec2 vuv = (vVn.x > vVn.y && vVn.x > vVn.z) ? vVp.zy : (vVn.y > vVn.z ? vVp.xz : vVp.xy);
             vuv /= voxUnit;
             vec2 tile = floor(vuv + 0.0001);
-            float h1 = fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453);
-            float h2 = fract(h1 * 37.719);
+            float h2 = fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453);
             bool isTop = vVn.y >= max(vVn.x, vVn.z);
-            float idx = mod(floor(vVs + 0.5) + floor(h1 * 8.0), 8.0) + (isTop ? 0.0 : 8.0);
+            float mat = floor(vVs + 0.5);
+            float idx = mat * 2.0 + (isTop ? 0.0 : 1.0);
             vec2 f = clamp(fract(vuv), 0.001, 0.999);
-            if (isTop || idx > 12.5) {
-              float r = floor(h2 * 4.0);   // zufällige Drehung in 90°-Schritten (nur bei richtungslosen Mustern)
+            bool turnable = isTop ? (mat != 6.0 && mat != 9.0) : (mat == 0.0 || mat == 2.0 || mat == 7.0 || mat == 8.0 || mat == 10.0);
+            if (turnable) { // richtungslose Muster: zufällig in 90°-Schritten drehen
+              float r = floor(h2 * 4.0);
               if (r > 2.5) f = vec2(1.0 - f.y, f.x); else if (r > 1.5) f = 1.0 - f; else if (r > 0.5) f = vec2(f.y, 1.0 - f.x);
-            } else if (h2 > 0.5) f.x = 1.0 - f.x; // Muster mit Richtung: nur spiegeln
-            vec2 tuv = (vec2(mod(idx, 4.0), floor(idx / 4.0)) + f) / 4.0;
+            } else if (h2 > 0.5) f.x = 1.0 - f.x; // Muster mit Richtung (Ziegel, Bretter, Schindeln): nur spiegeln
+            vec2 tuv = (vec2(mod(idx, 6.0), floor(idx / 6.0)) + f) / vec2(6.0, 4.0);
             diffuseColor.rgb *= texture2D(voxAtlas, tuv).rgb;
           }`);
     };
     mat.customProgramCacheKey = () => 'vox';
     return mat;
   }
-  // 16 Würfel mit je eigener Muster-Nummer (geteilt, damit nichts pro Teil neu angelegt werden muss)
-  const seedBoxes = Array.from({ length: 16 }, (_, i) => {
-    const g = unitBox.clone();
-    g.setAttribute('vseed', new THREE.BufferAttribute(new Float32Array(24).fill(i), 1));
-    return g;
-  });
-  const pickBox = () => seedBoxes[(Math.random() * 16) | 0];
   const matCache = new Map();
   const std = (color) => {
     if (!matCache.has(color)) matCache.set(color, voxify(new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85 }), 0.25));
@@ -144,7 +147,7 @@ export function createRenderer(parent) {
   };
   const basic = (color) => new THREE.MeshBasicMaterial({ color });
   const part = (g, w, h, d, color, x, y, z, cast = true) => {
-    const m = new THREE.Mesh(pickBox(), std(color));
+    const m = new THREE.Mesh(unitBox, std(color));
     m.scale.set(w, h, d);
     m.position.set(x, y, z);
     m.castShadow = cast;
@@ -370,7 +373,7 @@ export function createRenderer(parent) {
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
 
-  const add = (L, x, y, z, sx, sy, sz, color) => L.push({ x, y, z, sx, sy, sz, color });
+  const add = (L, x, y, z, sx, sy, sz, color, mat = 0) => L.push({ x, y, z, sx, sy, sz, color, mat });
 
   function addBuilding(L, p) {
     const { x0, z0, w, d, h, wall, roof, door } = p;
@@ -378,56 +381,57 @@ export function createRenderer(parent) {
     const stone = shade(wall, 0.6), wood = 0x4a3220, wood2 = 0x7a5a38, glass = 0xcfe0e8;
     const tower = Math.abs(w - d) < 1;
     // Sockel, Wände (Bänder), Dachbalken, Eckpfosten
-    add(L, cx, 0.25, cz, w + 0.5, 0.5, d + 0.5, stone);
-    for (let y = 0; y < h; y++) add(L, cx, y + 0.5, cz, w, 1, d, shade(wall, y % 2 ? 0.92 : 1.03));
-    add(L, cx, h - 0.12, cz, w + 0.3, 0.26, d + 0.3, wood);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, cx + sx * (w / 2), (h + 0.5) / 2, cz + sz * (d / 2), 0.4, h - 0.5, 0.4, shade(wood, 1.15));
+    add(L, cx, 0.25, cz, w + 0.5, 0.5, d + 0.5, stone, M.stone);
+    const wm = p.name === 'Schmiede' || p.name === 'Magierturm' ? M.stone : M.plank;
+    for (let y = 0; y < h; y++) add(L, cx, y + 0.5, cz, w, 1, d, shade(wall, y % 2 ? 0.92 : 1.03), wm);
+    add(L, cx, h - 0.12, cz, w + 0.3, 0.26, d + 0.3, wood, M.wood);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, cx + sx * (w / 2), (h + 0.5) / 2, cz + sz * (d / 2), 0.4, h - 0.5, 0.4, shade(wood, 1.15), M.wood);
     // Dach: Spitzturm bei quadratischem Grundriss, sonst Satteldach über die lange Seite
     let topY = h;
     if (tower) {
       let rw = w + 1, y = h, i = 0;
-      while (rw >= 1) { add(L, cx, y + 0.5, cz, rw, 1, rw, shade(roof, 1 - i * 0.06)); rw -= 2; y += 1; i++; }
+      while (rw >= 1) { add(L, cx, y + 0.5, cz, rw, 1, rw, shade(roof, 1 - i * 0.06), M.roof); rw -= 2; y += 1; i++; }
       topY = y;
     } else {
       const rx = w >= d, lenL = rx ? w : d, span = rx ? d : w, th = 0.5;
       let n = 0;
       for (let sp = span + 1; sp >= 1; sp -= 2, n++) {
         const yy = h + th * (n + 0.5), c = shade(roof, 1 - n * 0.04);
-        if (rx) add(L, cx, yy, cz, lenL + 1, th, sp, c); else add(L, cx, yy, cz, sp, th, lenL + 1, c);
+        if (rx) add(L, cx, yy, cz, lenL + 1, th, sp, c, M.roof); else add(L, cx, yy, cz, sp, th, lenL + 1, c, M.roof);
       }
       topY = h + th * n;
       const rc = shade(roof, 0.7); // Firstbalken
-      if (rx) add(L, cx, topY + 0.1, cz, lenL + 1.1, 0.2, 0.5, rc); else add(L, cx, topY + 0.1, cz, 0.5, 0.2, lenL + 1.1, rc);
+      if (rx) add(L, cx, topY + 0.1, cz, lenL + 1.1, 0.2, 0.5, rc, M.roof); else add(L, cx, topY + 0.1, cz, 0.5, 0.2, lenL + 1.1, rc, M.roof);
       if (p.name === 'Schmiede' || p.name === 'Taverne') { // Schornstein
         const ox = rx ? -lenL / 4 : 0, oz = rx ? 0 : -lenL / 4, ch = topY + 0.7 - (h + 0.5);
-        add(L, cx + ox, h + 0.5 + ch / 2, cz + oz, 0.7, ch, 0.7, 0x7a6a60);
-        add(L, cx + ox, topY + 0.8, cz + oz, 0.9, 0.2, 0.9, 0x5a4a44);
+        add(L, cx + ox, h + 0.5 + ch / 2, cz + oz, 0.7, ch, 0.7, 0x7a6a60, M.stone);
+        add(L, cx + ox, topY + 0.8, cz + oz, 0.9, 0.2, 0.9, 0x5a4a44, M.stone);
       }
     }
     // Wandhilfe: Teil auf einer Hauswand (t = entlang der Wand, y = Höhe, off = Abstand von der Wand nach außen)
     const FC = { e: [1, 0, 0, 1, d, x0 + w, cz], w: [-1, 0, 0, 1, d, x0, cz], s: [0, 1, 1, 0, w, cx, z0 + d], n: [0, -1, 1, 0, w, cx, z0] };
-    const onWall = (f, t, y, wd, ht, th, off, color) => {
+    const onWall = (f, t, y, wd, ht, th, off, color, mat = 0) => {
       const [nx, nz, tx, tz, , fx, fz] = FC[f];
-      add(L, fx + nx * off + tx * t, y, fz + nz * off + tz * t, Math.abs(nx) * th + Math.abs(tx) * wd, ht, Math.abs(nz) * th + Math.abs(tz) * wd, color);
+      add(L, fx + nx * off + tx * t, y, fz + nz * off + tz * t, Math.abs(nx) * th + Math.abs(tx) * wd, ht, Math.abs(nz) * th + Math.abs(tz) * wd, color, mat);
     };
     // Tür mit Rahmen, Stufe, Vordach und Laterne
-    onWall(door, 0, 1.15, 1.6, 2.3, 0.2, 0.1, wood);
-    onWall(door, 0, 1.05, 1.2, 2.1, 0.12, 0.17, wood2);
-    onWall(door, 0.38, 1.0, 0.12, 0.12, 0.1, 0.27, 0xd8b050);
-    onWall(door, 0, 0.1, 2.0, 0.2, 0.8, 0.4, shade(stone, 1.25));
-    onWall(door, 0, 2.55, 2.0, 0.16, 0.9, 0.45, shade(roof, 0.9));
-    onWall(door, 1.4, 1.7, 0.25, 0.35, 0.25, 0.14, 0xffd060);
+    onWall(door, 0, 1.15, 1.6, 2.3, 0.2, 0.1, wood, M.wood);
+    onWall(door, 0, 1.05, 1.2, 2.1, 0.12, 0.17, wood2, M.plank);
+    onWall(door, 0.38, 1.0, 0.12, 0.12, 0.1, 0.27, 0xd8b050, M.metal);
+    onWall(door, 0, 0.1, 2.0, 0.2, 0.8, 0.4, shade(stone, 1.25), M.stone);
+    onWall(door, 0, 2.55, 2.0, 0.16, 0.9, 0.45, shade(roof, 0.9), M.roof);
+    onWall(door, 1.4, 1.7, 0.25, 0.35, 0.25, 0.14, 0xffd060, M.metal);
     // Fenster mit Rahmen, Läden und Blumenkasten
     const win = (f, t, y, big) => {
-      onWall(f, t, y, 1.0, 1.0, 0.14, 0.07, wood);
-      onWall(f, t, y, 0.7, 0.7, 0.12, 0.06, glass);
+      onWall(f, t, y, 1.0, 1.0, 0.14, 0.07, wood, M.wood);
+      onWall(f, t, y, 0.7, 0.7, 0.12, 0.06, glass, M.glass);
       if (big) {
-        onWall(f, t - 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05));
-        onWall(f, t + 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05));
-        onWall(f, t, y - 0.68, 1.1, 0.22, 0.3, 0.15, 0x5a3a22);
-        onWall(f, t, y - 0.52, 0.95, 0.12, 0.24, 0.15, 0x4a8a3a);
-        onWall(f, t - 0.25, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xe05a5a);
-        onWall(f, t + 0.22, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xf0d060);
+        onWall(f, t - 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05), M.plank);
+        onWall(f, t + 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05), M.plank);
+        onWall(f, t, y - 0.68, 1.1, 0.22, 0.3, 0.15, 0x5a3a22, M.wood);
+        onWall(f, t, y - 0.52, 0.95, 0.12, 0.24, 0.15, 0x4a8a3a, M.leaf);
+        onWall(f, t - 0.25, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xe05a5a, M.gen);
+        onWall(f, t + 0.22, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xf0d060, M.gen);
       }
     };
     for (const f of ['e', 'w', 's', 'n']) {
@@ -441,7 +445,7 @@ export function createRenderer(parent) {
         win(f, t, 1.8, true);
       }
     }
-    if (p.crystal) { add(L, cx, topY + 0.35, cz, 0.5, 0.3, 0.5, 0x5a5a70); add(L, cx, topY + 1.1, cz, 0.7, 1.3, 0.7, 0x9ab8d8); add(L, cx, topY + 1.1, cz, 0.35, 1.7, 0.35, 0xd0e8ff); }
+    if (p.crystal) { add(L, cx, topY + 0.35, cz, 0.5, 0.3, 0.5, 0x5a5a70, M.stone); add(L, cx, topY + 1.1, cz, 0.7, 1.3, 0.7, 0x9ab8d8, M.glass); add(L, cx, topY + 1.1, cz, 0.35, 1.7, 0.35, 0xd0e8ff); }
   }
 
   function addProps(L, wd, t) {
@@ -449,35 +453,35 @@ export function createRenderer(parent) {
       if (p.kind === 'building') addBuilding(L, p);
       else if (p.kind === 'tree') {
         const s = p.r;
-        add(L, p.x + 0.5, 1.5 * s, p.z + 0.5, 0.8 * s, 3 * s, 0.8 * s, t.trunk);
-        add(L, p.x + 0.5, 3.4 * s, p.z + 0.5, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf);
-        add(L, p.x + 0.5, 4.4 * s, p.z + 0.5, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15));
+        add(L, p.x + 0.5, 1.5 * s, p.z + 0.5, 0.8 * s, 3 * s, 0.8 * s, t.trunk, M.wood);
+        add(L, p.x + 0.5, 3.4 * s, p.z + 0.5, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf, M.leaf);
+        add(L, p.x + 0.5, 4.4 * s, p.z + 0.5, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15), M.leaf);
       } else if (p.kind === 'crack') {
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 1.03, 1.0, 1.03, 0xd8c8a0);
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 0.2, 1.04, 1.04, 0x2a2018);
       } else if (p.kind === 'fountain') {
         const st = 0x9a9a90, dk = 0x84847a, wt = 0x4aa0c8, wl = 0x9ad4f0;
-        add(L, p.x, 0.03, p.z, 3.0, 0.06, 3.0, 0xb8b0a0); // Pflaster
-        add(L, p.x, 0.2, p.z, 2.0, 0.4, 2.0, st); // Sockel (genau die 2x2 Kollisionsfelder)
+        add(L, p.x, 0.03, p.z, 3.0, 0.06, 3.0, 0xb8b0a0, M.stone); // Pflaster
+        add(L, p.x, 0.2, p.z, 2.0, 0.4, 2.0, st, M.stone); // Sockel (genau die 2x2 Kollisionsfelder)
         for (const sg of [-1, 1]) { // Beckenrand
-          add(L, p.x + sg * 0.8, 0.65, p.z, 0.4, 0.5, 2.0, shade(st, 1.05));
-          add(L, p.x, 0.65, p.z + sg * 0.8, 1.2, 0.5, 0.4, shade(st, 0.95));
-          for (const sz of [-1, 1]) add(L, p.x + sg * 0.85, 1.0, p.z + sz * 0.85, 0.5, 0.2, 0.5, dk);
+          add(L, p.x + sg * 0.8, 0.65, p.z, 0.4, 0.5, 2.0, shade(st, 1.05), M.stone);
+          add(L, p.x, 0.65, p.z + sg * 0.8, 1.2, 0.5, 0.4, shade(st, 0.95), M.stone);
+          for (const sz of [-1, 1]) add(L, p.x + sg * 0.85, 1.0, p.z + sz * 0.85, 0.5, 0.2, 0.5, dk, M.stone);
         }
-        add(L, p.x, 0.55, p.z, 1.2, 0.3, 1.2, wt); // Wasser im Becken
-        add(L, p.x, 0.55, p.z, 0.8, 0.3, 0.8, shade(st, 1.1)); // Mittelsockel
-        add(L, p.x, 1.2, p.z, 0.4, 1.0, 0.4, st); // Säule
-        add(L, p.x, 1.8, p.z, 1.1, 0.2, 1.1, shade(st, 1.08)); // obere Schale
-        add(L, p.x, 1.93, p.z, 0.8, 0.06, 0.8, wt);
-        add(L, p.x, 2.15, p.z, 0.2, 0.4, 0.2, dk); // Spitze
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, p.x + sx * 0.5, 1.28, p.z + sz * 0.5, 0.08, 1.0, 0.08, wl); // fallendes Wasser
+        add(L, p.x, 0.55, p.z, 1.2, 0.3, 1.2, wt, M.water); // Wasser im Becken
+        add(L, p.x, 0.55, p.z, 0.8, 0.3, 0.8, shade(st, 1.1), M.stone); // Mittelsockel
+        add(L, p.x, 1.2, p.z, 0.4, 1.0, 0.4, st, M.stone); // Säule
+        add(L, p.x, 1.8, p.z, 1.1, 0.2, 1.1, shade(st, 1.08), M.stone); // obere Schale
+        add(L, p.x, 1.93, p.z, 0.8, 0.06, 0.8, wt, M.water);
+        add(L, p.x, 2.15, p.z, 0.2, 0.4, 0.2, dk, M.stone); // Spitze
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, p.x + sx * 0.5, 1.28, p.z + sz * 0.5, 0.08, 1.0, 0.08, wl, M.water); // fallendes Wasser
       } else if (p.kind === 'pillar') {
         const x = p.x + 0.5, z = p.z + 0.5;
-        add(L, x, 0.3, z, 1.4, 0.6, 1.4, shade(t.rock, 0.9));
-        add(L, x, 2.1, z, 1.0, 3.0, 1.0, t.rock);
-        add(L, x, 3.85, z, 1.4, 0.5, 1.4, shade(t.rock, 1.1));
+        add(L, x, 0.3, z, 1.4, 0.6, 1.4, shade(t.rock, 0.9), M.stone);
+        add(L, x, 2.1, z, 1.0, 3.0, 1.0, t.rock, M.stone);
+        add(L, x, 3.85, z, 1.4, 0.5, 1.4, shade(t.rock, 1.1), M.stone);
       } else if (p.kind === 'flower') {
-        add(L, p.x, 0.15, p.z, 0.06, 0.3, 0.06, 0x4a7a38);
+        add(L, p.x, 0.15, p.z, 0.06, 0.3, 0.06, 0x4a7a38, M.leaf);
         add(L, p.x, 0.34, p.z, 0.2, 0.14, 0.2, p.color);
       }
     }
@@ -494,7 +498,7 @@ export function createRenderer(parent) {
       const exact = Math.abs(cx - V) < 0.02 && Math.abs(cy - V) < 0.02 && Math.abs(cz - V) < 0.02;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
         if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1 && k > 0 && k < nz - 1) continue;
-        const c = { x: b.x - b.sx / 2 + (i + 0.5) * cx, y: b.y - b.sy / 2 + (j + 0.5) * cy, z: b.z - b.sz / 2 + (k + 0.5) * cz, sx: cx, sy: cy, sz: cz, color: b.color, exact };
+        const c = { x: b.x - b.sx / 2 + (i + 0.5) * cx, y: b.y - b.sy / 2 + (j + 0.5) * cy, z: b.z - b.sz / 2 + (k + 0.5) * cz, sx: cx, sy: cy, sz: cz, color: b.color, mat: b.mat, exact };
         cells.push(c);
         if (exact) set.add(key(c.x, c.y, c.z));
       }
@@ -506,6 +510,7 @@ export function createRenderer(parent) {
   function buildEnv(wd, t) {
     const W = wd.W, H = wd.H;
     let L = [];
+    const grassy = wd.kind !== 'dungeon' || t.id === 'wald'; // Gras/Erde im Dorf und im Wurzelwald, sonst Stein
     // Abstand zum nächsten Leerfeld (für die verjüngte Unterseite der schwebenden Insel)
     const dist = new Int16Array(W * H).fill(99);
     const q = [];
@@ -526,9 +531,9 @@ export function createRenderer(parent) {
         const k = hash(x, z);
         let c = shade(t.ground, 0.86 + k * 0.26);
         if ((x + z) % 2 === 0) c = shade(c, 0.96);
-        add(L, x + 0.5, -0.5, z + 0.5, 1, 1, 1, c);
+        add(L, x + 0.5, -0.5, z + 0.5, 1, 1, 1, c, grassy ? M.grass : M.stone);
         const layers = Math.min(4, dist[z * W + x]);
-        for (let d = 1; d <= layers; d++) add(L, x + 0.5, -0.5 - d, z + 0.5, 1, 1, 1, shade(t.island, 1 - d * 0.07 + (k - 0.5) * 0.1));
+        for (let d = 1; d <= layers; d++) add(L, x + 0.5, -0.5 - d, z + 0.5, 1, 1, 1, shade(t.island, 1 - d * 0.07 + (k - 0.5) * 0.1), grassy ? M.dirt : M.stone);
       }
     }
     if (wd.kind === 'dungeon') {
@@ -547,16 +552,16 @@ export function createRenderer(parent) {
           const fl = (ax, az) => ax >= 0 && az >= 0 && ax < W && az < H && wd.tiles[az * W + ax] !== T.VOID;
           const front = fl(x - 1, z) || fl(x, z - 1) || fl(x - 1, z - 1);
           const hgt = front ? 1 : 3 + (k > 0.55 ? 1 : 0);
-          for (let y = 0; y < hgt; y++) add(L, x + 0.5, y + 0.5, z + 0.5, 1, 1, 1, shade(t.wall, 0.78 + ((k * 7 + y * 0.37) % 1) * 0.3));
+          for (let y = 0; y < hgt; y++) add(L, x + 0.5, y + 0.5, z + 0.5, 1, 1, 1, shade(t.wall, 0.78 + ((k * 7 + y * 0.37) % 1) * 0.3), M.stone);
         }
       }
     }
     addProps(L, wd, t);
     L = voxelize(L);
     const wgeo = unitBox.clone();
-    const seeds = new Float32Array(L.length);
-    for (let i = 0; i < L.length; i++) seeds[i] = (Math.random() * 16) | 0;
-    wgeo.setAttribute('vseed', new THREE.InstancedBufferAttribute(seeds, 1));
+    const mats = new Float32Array(L.length);
+    for (let i = 0; i < L.length; i++) mats[i] = L[i].mat || 0;
+    wgeo.setAttribute('vmat', new THREE.InstancedBufferAttribute(mats, 1));
     const mesh = new THREE.InstancedMesh(wgeo, voxify(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 0.5), L.length);
     const c = new THREE.Color();
     L.forEach((v, i) => {

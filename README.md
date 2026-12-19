@@ -207,6 +207,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **Häuser neu**: Sockel, Bänder, Eckpfosten, flaches Satteldach über die lange Seite (Turm: Spitzdach), Firstbalken, Schornstein (Schmiede, Taverne), Tür mit Rahmen, Stufe, Vordach und Laterne, Fenster mit Läden und Blumenkasten. Brunnen: Pflaster, Becken mit Rand und Eckblöcken, Wasser, Säule, obere Schale, fallendes Wasser; passt genau auf die 2×2 Kollisionsfelder.
 - **Ehrlich**: Schwung-/Aufschlag-Effekte konnte ich hier nur per Zählung prüfen (der Software-Renderer der Sandbox schafft ~3 Bilder/s, die kurzen Effekte sind dort nicht auf Bildern zu sehen); Geschosse, Häuser, Brunnen und Texturen sind auf Screenshots geprüft.
 
-### Texturen: Oberseite und Seite getrennt, zufällige Drehung
-- Der 6×6-Atlas hat jetzt zwei Gruppen: **Oberseiten** (8 richtungslose Muster, Körnung, Halme, Flecken …) und **Seiten** (Bretter, Ziegel, senkrechte Bretter, Steinblöcke, Schichten sowie Rauschen, Punkte, Geröll). Der Shader wählt je nach Flächenrichtung die Gruppe; Unterseiten zählen wie Oberseiten.
-- **Zufällige Drehung** in 90°-Schritten für alle Muster, die keine Richtung haben (alle Oberseiten und die richtungslosen Seitenmuster). Muster mit Richtung (Bretter, Ziegel, Schichten) werden nur zufällig gespiegelt, nie gedreht, damit Linien waagerecht/senkrecht bleiben. Die Textur steht außerdem jetzt richtig herum (oben bleibt oben).
+### Texturen nach Material (Update)
+- Die Muster sind jetzt **nach Material zugeordnet statt zufällig**: Gras, Erde, Stein, Holz, Bretter (Hauswände, Türen), Dachschindeln, Laub, Wasser, Glas, Metall und ein neutrales Muster für Modelle. Jedes Material hat zwei 6×6-Muster: **Oberseite** und **Seite** (z. B. Gras: Halme oben, Erdkante an der Seite; Stein: Platte oben, Ziegel an der Seite; Holz: Jahresringe oben, Rinde an der Seite).
+- Die Textur wird nicht gestreckt, sondern nach Objektgröße abgeschnitten bzw. wiederholt (Welt: 0,5 Einheiten je Voxel, Modelle: 0,25).
+- Zufällig ist nur noch die **Drehung in 90°-Schritten**, und nur bei Mustern ohne Richtung (Gras-/Erd-/Stein-Oberseite, Laub, Wasser, Metall, neutral). Muster mit Richtung (Ziegel, Bretter, Schindeln, Rinde, Glas) werden höchstens gespiegelt, damit die Linien richtig liegen.
+- Im Dorf und im Wurzelwald ist der Boden Gras mit Erde darunter, in den anderen Dungeons Stein.
