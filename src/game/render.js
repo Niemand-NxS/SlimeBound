@@ -2,6 +2,7 @@
 // Liest nur den Simulationszustand, verändert ihn nie.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CFG, trapState } from './sim.js';
 import { T, hash } from './world.js';
 import { RARITY, SLIMES, ENEMIES } from './data.js';
@@ -48,18 +49,23 @@ export function createRenderer(parent) {
   const M = { gen: 0, grass: 1, dirt: 2, stone: 3, wood: 4, plank: 5, roof: 6, leaf: 7, water: 8, glass: 9, metal: 10 };
   const voxAtlas = (() => {
     const cv = document.createElement('canvas');
-    cv.width = TEXN * 6; cv.height = TEXN * 4;
+    cv.width = TEXN * 8; cv.height = TEXN * 4;
     const g = cv.getContext('2d');
     let seed = 20261219;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const n = (a) => (rnd() - 0.5) * a;
-    const pat = (m, top, x, y) => { // Helligkeit 0..1 (y zählt von unten nach oben), wird mit der Grundfarbe multipliziert
+    const pat = (m, top, x, y, v = 0) => { // Helligkeit 0..1 (y zählt von unten nach oben), wird mit der Grundfarbe multipliziert; v = Variante
       const edge = x === 0 || y === 0 || x === 5 || y === 5;
       switch (m) {
         case M.grass:
-          if (top) return 0.9 + n(0.08) - (rnd() < 0.18 ? 0.16 : 0) + ((x * 3 + y * 5) % 7 === 0 ? 0.06 : 0);
+          if (top) {
+            if (v === 1) return 0.92 + n(0.06) - (rnd() < 0.1 ? 0.2 : 0) + (rnd() < 0.2 ? 0.07 : 0); // dichte helle Halme
+            if (v === 2) return 0.88 + n(0.05) - (((x >> 1) + (y >> 1) * 3) % 4 === 0 ? 0.15 : 0); // dunkle Büschel
+            if (v === 3) return 0.95 + n(0.04) - (rnd() < 0.06 ? 0.22 : 0) + ((x + y * 2) % 5 === 0 ? 0.04 : 0); // glatte Wiese mit Flecken
+            return 0.9 + n(0.08) - (rnd() < 0.18 ? 0.16 : 0) + ((x * 3 + y * 5) % 7 === 0 ? 0.06 : 0);
+          }
           return y >= 4 ? 0.98 - (rnd() < 0.35 ? 0.12 : 0) : 0.78 + n(0.06) - (rnd() < 0.12 ? 0.1 : 0);
-        case M.dirt: return (top ? 0.88 : 0.82) + n(0.08) + (rnd() < 0.12 ? 0.1 : 0) - (rnd() < 0.12 ? 0.14 : 0);
+        case M.dirt: return (top ? 0.88 : 0.82) + n(0.08) + (rnd() < (v ? 0.2 : 0.12) ? 0.1 : 0) - (rnd() < 0.12 ? 0.14 : 0) - (v && x === y ? 0.08 : 0);
         case M.stone:
           if (top) return 0.92 + n(0.04) - ((x + y * 2) % 7 === 0 && rnd() < 0.6 ? 0.15 : 0) - (x === 0 || y === 0 ? 0.06 : 0);
           return 0.92 + n(0.05) - (y % 3 === 0 || x === (y >= 3 ? 0 : 3) ? 0.18 : 0);
@@ -74,25 +80,29 @@ export function createRenderer(parent) {
           const row = y >> 1;
           return 0.93 + n(0.03) - (y % 2 === 0 ? 0.22 : 0) - (x === (row % 2 ? 1 : 4) && y % 2 === 1 ? 0.18 : 0);
         }
-        case M.leaf: return 0.9 + n(0.07) - (((x >> 1) + (y >> 1) * 2) % 3 === 0 ? 0.12 : 0) + (rnd() < 0.1 ? 0.08 : 0);
+        case M.leaf: return 0.9 + n(0.07) - (((x >> 1) + (y >> 1) * (v ? 3 : 2)) % 3 === 0 ? 0.12 : 0) + (rnd() < 0.1 ? 0.08 : 0);
         case M.water: return 0.92 + n(0.02) + ((x + y) % 6 < 2 ? 0.06 : 0) - ((x + y) % 6 === 3 ? 0.06 : 0);
         case M.glass: return 0.96 - (edge ? 0.12 : 0) + (x === y ? 0.04 : 0);
         case M.metal: return 0.95 + n(0.02) - (x === 0 || y === 0 ? 0.06 : 0);
         default: return 0.93 + n(0.08);
       }
     };
-    for (let m = 0; m <= 10; m++) {
-      for (let k = 0; k < 2; k++) {
-        const idx = m * 2 + k, ox = (idx % 6) * TEXN, oy = (3 - Math.floor(idx / 6)) * TEXN;
-        for (let y = 0; y < TEXN; y++) {
-          for (let x = 0; x < TEXN; x++) {
-            const c = Math.max(0, Math.min(255, Math.round(Math.min(1, pat(m, k === 0, x, y)) * 255)));
-            g.fillStyle = `rgb(${c},${c},${c})`;
-            g.fillRect(ox + x, oy + (TEXN - 1 - y), 1, 1);
-          }
+    // Zellen 0-21: je Material Oberseite/Seite; 24-26: Gras-Oberseite V1-3, 27: Erde-Oberseite V1, 28/29: Laub oben/seitlich V1
+    const cells = [];
+    for (let m = 0; m <= 10; m++) { cells[m * 2] = [m, true, 0]; cells[m * 2 + 1] = [m, false, 0]; }
+    cells[24] = [M.grass, true, 1]; cells[25] = [M.grass, true, 2]; cells[26] = [M.grass, true, 3];
+    cells[27] = [M.dirt, true, 1]; cells[28] = [M.leaf, true, 1]; cells[29] = [M.leaf, false, 1];
+    cells.forEach((cl, idx) => {
+      if (!cl) return;
+      const ox = (idx % 8) * TEXN, oy = (3 - Math.floor(idx / 8)) * TEXN;
+      for (let y = 0; y < TEXN; y++) {
+        for (let x = 0; x < TEXN; x++) {
+          const c = Math.max(0, Math.min(255, Math.round(Math.min(1, pat(cl[0], cl[1], x, y, cl[2])) * 255)));
+          g.fillStyle = `rgb(${c},${c},${c})`;
+          g.fillRect(ox + x, oy + (TEXN - 1 - y), 1, 1);
         }
       }
-    }
+    });
     const t = new THREE.CanvasTexture(cv);
     t.magFilter = THREE.NearestFilter;
     t.minFilter = THREE.NearestFilter;
@@ -127,19 +137,51 @@ export function createRenderer(parent) {
             bool isTop = vVn.y >= max(vVn.x, vVn.z);
             float mat = floor(vVs + 0.5);
             float idx = mat * 2.0 + (isTop ? 0.0 : 1.0);
+            float h3 = fract(h2 * 91.7 + 0.37);
+            if (mat == 1.0 && isTop) { float q = floor(h3 * 4.0); idx = q < 0.5 ? 2.0 : 23.0 + q; } // Gras: 4 Versionen
+            else if (mat == 2.0 && isTop && h3 > 0.5) idx = 27.0;                                      // Erde: 2 Versionen
+            else if (mat == 7.0 && h3 > 0.5) idx = isTop ? 28.0 : 29.0;                                // Laub: 2 Versionen
             vec2 f = clamp(fract(vuv), 0.001, 0.999);
             bool turnable = isTop ? (mat != 6.0 && mat != 9.0) : (mat == 0.0 || mat == 2.0 || mat == 7.0 || mat == 8.0 || mat == 10.0);
             if (turnable) { // richtungslose Muster: zufällig in 90°-Schritten drehen
               float r = floor(h2 * 4.0);
               if (r > 2.5) f = vec2(1.0 - f.y, f.x); else if (r > 1.5) f = 1.0 - f; else if (r > 0.5) f = vec2(f.y, 1.0 - f.x);
             } else if (h2 > 0.5) f.x = 1.0 - f.x; // Muster mit Richtung (Ziegel, Bretter, Schindeln): nur spiegeln
-            vec2 tuv = (vec2(mod(idx, 6.0), floor(idx / 6.0)) + f) / vec2(6.0, 4.0);
+            vec2 tuv = (vec2(mod(idx, 8.0), floor(idx / 8.0)) + f) / vec2(8.0, 4.0);
             diffuseColor.rgb *= texture2D(voxAtlas, tuv).rgb;
           }`);
     };
     mat.customProgramCacheKey = () => 'vox';
     return mat;
   }
+
+  // Kleine statische Objekte (Portal, Truhe, Feuerschale) aus Voxeln: ein zusammengefasstes Mesh mit Vertexfarben und Material-Textur
+  const vmeshMats = new Map();
+  function genCells(out, x0, x1, y0, y1, z0, z1, V, color, mat = 0) {
+    const nx = Math.round((x1 - x0) / V), ny = Math.round((y1 - y0) / V), nz = Math.round((z1 - z0) / V);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
+      if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1 && k > 0 && k < nz - 1) continue;
+      out.push({ x: x0 + (i + 0.5) * V, y: y0 + (j + 0.5) * V, z: z0 + (k + 0.5) * V, color: typeof color === 'function' ? color(i, j, k) : color, mat });
+    }
+  }
+  function voxMesh(cells, V) {
+    const geos = cells.map((c) => {
+      const g = new THREE.BoxGeometry(V, V, V);
+      g.translate(c.x, c.y, c.z);
+      const cnt = g.attributes.position.count, col = new THREE.Color(vivid(c.color)), ca = new Float32Array(cnt * 3), ma = new Float32Array(cnt).fill(c.mat || 0);
+      for (let i = 0; i < cnt; i++) { ca[i * 3] = col.r; ca[i * 3 + 1] = col.g; ca[i * 3 + 2] = col.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+      g.setAttribute('vmat', new THREE.BufferAttribute(ma, 1));
+      return g;
+    });
+    const merged = mergeGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    if (!vmeshMats.has(V)) vmeshMats.set(V, voxify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), V));
+    const m = new THREE.Mesh(merged, vmeshMats.get(V));
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  }
+  const jit = (c, i, j, k, a = 0.12) => shade(c, 1 + (((i * 7 + j * 13 + k * 5) % 5) - 2) * a / 2);
   const matCache = new Map();
   const std = (color) => {
     if (!matCache.has(color)) matCache.set(color, voxify(new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85 }), 0.25));
@@ -350,13 +392,15 @@ export function createRenderer(parent) {
   const portalPlaneGeo = new THREE.PlaneGeometry(2.4, 3);
   function makePortal(pt) {
     const g = new THREE.Group();
-    part(g, 0.5, 3.6, 0.6, 0x8a8a80, -1.45, 1.8, 0);
-    part(g, 0.5, 3.6, 0.6, 0x8a8a80, 1.45, 1.8, 0);
-    part(g, 3.4, 0.5, 0.6, 0x9a9a90, 0, 3.75, 0);
-    part(g, 0.7, 0.3, 0.7, 0x6a6a60, -1.45, 0.15, 0);
-    part(g, 0.7, 0.3, 0.7, 0x6a6a60, 1.45, 0.15, 0);
+    const cells = [], V = 0.5, st = 0x8a8a80;
+    genCells(cells, -2.5, 2.5, 0, 0.5, -1, 1, V, (i, j, k) => jit(0x6a6a60, i, j, k), M.stone); // Sockel
+    for (const sg of [-1, 1]) genCells(cells, sg < 0 ? -2 : 1, sg < 0 ? -1 : 2, 0.5, 3.5, -0.5, 0.5, V, (i, j, k) => jit(st, i, j, k), M.stone); // Pfeiler
+    genCells(cells, -2.5, 2.5, 3.5, 4, -0.5, 0.5, V, (i, j, k) => jit(0x9a9a90, i, j, k), M.stone); // Sturz
+    genCells(cells, -1, 1, 4, 4.5, -0.5, 0.5, V, (i, j, k) => jit(0xa8a89c, i, j, k), M.stone); // Schlussstein
+    g.add(voxMesh(cells, V));
     const plane = new THREE.Mesh(portalPlaneGeo, new THREE.MeshBasicMaterial({ color: pt.to === 'dungeon' ? 0x7ab8b0 : 0xe0b070, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
-    plane.position.y = 1.75;
+    plane.scale.set(2.0 / 2.4, 1, 1);
+    plane.position.y = 2.0;
     g.add(plane);
     g.position.set(pt.x, 0, pt.z);
     g.userData = { plane, pt };
@@ -452,10 +496,24 @@ export function createRenderer(parent) {
     for (const p of wd.props) {
       if (p.kind === 'building') addBuilding(L, p);
       else if (p.kind === 'tree') {
-        const s = p.r;
-        add(L, p.x + 0.5, 1.5 * s, p.z + 0.5, 0.8 * s, 3 * s, 0.8 * s, t.trunk, M.wood);
-        add(L, p.x + 0.5, 3.4 * s, p.z + 0.5, 2.6 * s, 1.2 * s, 2.6 * s, t.leaf, M.leaf);
-        add(L, p.x + 0.5, 4.4 * s, p.z + 0.5, 1.6 * s, 1.0 * s, 1.6 * s, shade(t.leaf, 1.15), M.leaf);
+        const sc = p.r, hh = hash(Math.floor(p.x), Math.floor(p.z), 7) / 4294967296;
+        const cx = p.x + 0.5, cz = p.z + 0.5;
+        const th = Math.round(2.6 * sc * 2) / 2; // Stammhöhe auf dem 0,5er-Raster
+        // Stamm 1x1 mit Wurzelansätzen und Rinde
+        for (let y = 0; y < th * 2; y++) add(L, cx, 0.25 + y * 0.5, cz, 1.0, 0.5, 1.0, shade(t.trunk, 0.9 + ((y * 37 + p.x * 11) % 5) * 0.04), M.wood);
+        for (const [dx, dz] of [[-0.75, 0], [0.75, 0], [0, -0.75], [0, 0.75]]) add(L, cx + dx, 0.25, cz + dz, 0.5, 0.5, 0.5, shade(t.trunk, 0.8), M.wood);
+        // Krone: abgerundete Ellipse aus 0,5er-Voxeln, außen leicht ausgefranst
+        const rx = 1.6 * sc + 0.4, ry = 1.2 * sc + 0.3, cy = th + ry * 0.55;
+        const R = Math.ceil(rx / 0.5) + 1, RY = Math.ceil(ry / 0.5) + 1;
+        for (let i = -R; i <= R; i++) for (let j = -RY; j <= RY; j++) for (let k = -R; k <= R; k++) {
+          const dx = i * 0.5 + 0.25 - 0.0, dz = k * 0.5 + 0.25 - 0.0, dy = j * 0.5;
+          const nz = ((hash(Math.floor(p.x) * 31 + i, Math.floor(p.z) * 17 + k, j + 91) % 1000) / 1000 - 0.5) * 0.5;
+          if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) + (dz * dz) / (rx * rx) + nz < 1) {
+            const lit = 0.88 + (dy / ry) * 0.18 + nz * 0.3;
+            add(L, p.x + dx, cy + dy, p.z + dz, 0.5, 0.5, 0.5, shade(t.leaf, lit), M.leaf);
+          }
+        }
+        void hh;
       } else if (p.kind === 'crack') {
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 1.03, 1.0, 1.03, 0xd8c8a0);
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 0.2, 1.04, 1.04, 0x2a2018);
@@ -751,22 +809,30 @@ export function createRenderer(parent) {
   const CHEST_COL = { normal: 0x9a5a28, locked: 0x5a5a68, secret: 0x8a38c8, mini: 0x2a78f0, boss: 0xffb020 };
   function makeChest(c) {
     const g = new THREE.Group();
-    const col = CHEST_COL[c.kind] || CHEST_COL.normal;
-    part(g, 0.95, 0.5, 0.65, col, 0, 0.25, 0);
+    const col = CHEST_COL[c.kind] || CHEST_COL.normal, V = 0.25, band = 0x3a2a1a;
+    const bc = (c0) => (i) => (i === 0 || i === 3 ? band : c0); // dunkle Bänder links/rechts
+    const cells = [];
+    genCells(cells, -0.5, 0.5, 0, 0.5, -0.5, 0.25, V, (i, j, k) => (i === 0 || i === 3 ? band : jit(col, i, j, k, 0.08)), M.wood);
+    genCells(cells, -0.25, 0.25, 0.25, 0.5, 0.25, 0.5, V, 0xf0d060, M.metal); // Schloss
+    const base = voxMesh(cells, V);
+    base.position.z = 0.125;
+    g.add(base);
     const lid = new THREE.Group();
-    lid.position.set(0, 0.5, -0.32);
-    part(lid, 0.99, 0.28, 0.69, shade(col, 1.15), 0, 0.14, 0.32);
-    part(lid, 0.18, 0.2, 0.08, 0xf0d060, 0, 0.1, 0.68);
+    lid.position.set(0, 0.5, -0.375);
+    const lc = [];
+    genCells(lc, -0.5, 0.5, 0, 0.25, 0, 0.75, V, (i, j, k) => (i === 0 || i === 3 ? band : jit(shade(col, 1.15), i, j, k, 0.08)), M.wood);
+    lid.add(voxMesh(lc, V));
     g.add(lid);
-    part(g, 0.14, 0.62, 0.7, 0x3a2a1a, -0.3, 0.28, 0);
-    part(g, 0.14, 0.62, 0.7, 0x3a2a1a, 0.3, 0.28, 0);
     g.userData = { lid };
     return g;
   }
   function makeBrazier() {
     const g = new THREE.Group();
-    part(g, 0.7, 0.9, 0.7, 0x6a6a64, 0, 0.45, 0);
-    part(g, 0.95, 0.2, 0.95, 0x4a4a46, 0, 0.98, 0);
+    const cells = [], V = 0.25;
+    genCells(cells, -0.25, 0.25, 0, 0.75, -0.25, 0.25, V, (i, j, k) => jit(0x6a6a64, i, j, k), M.stone); // Fuß
+    genCells(cells, -0.5, 0.5, 0.75, 1.0, -0.5, 0.5, V, (i, j, k) => jit(0x4a4a46, i, j, k), M.stone); // Schale
+    for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) if (i === 0 || i === 3 || k === 0 || k === 3) cells.push({ x: -0.375 + i * V, y: 1.125, z: -0.375 + k * V, color: 0x5a5a56, mat: M.stone }); // Rand
+    g.add(voxMesh(cells, V));
     const flame = new THREE.Group();
     part(flame, 0.5, 0.5, 0.5, 0xff8a1a, 0, 0, 0, false);
     part(flame, 0.28, 0.5, 0.28, 0xffd040, 0, 0.2, 0, false);

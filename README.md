@@ -212,3 +212,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Die Textur wird nicht gestreckt, sondern nach Objektgröße abgeschnitten bzw. wiederholt (Welt: 0,5 Einheiten je Voxel, Modelle: 0,25).
 - Zufällig ist nur noch die **Drehung in 90°-Schritten**, und nur bei Mustern ohne Richtung (Gras-/Erd-/Stein-Oberseite, Laub, Wasser, Metall, neutral). Muster mit Richtung (Ziegel, Bretter, Schindeln, Rinde, Glas) werden höchstens gespiegelt, damit die Linien richtig liegen.
 - Im Dorf und im Wurzelwald ist der Boden Gras mit Erde darunter, in den anderen Dungeons Stein.
+
+## Gras-Varianten und kleine Voxel für alles Statische
+- Die Gras-Oberseite hat jetzt mehrere Varianten (zufällig pro Voxel gewählt) und wird zufällig um 90° gedreht. Erde und Laub haben ebenfalls eine Zusatzvariante.
+- Alles, was sich nicht bewegt, besteht aus den kleinen Voxeln: Welt, Häuser, Brunnen, Bäume (runde Krone aus Laub-Voxeln, Wurzeln, Rinde), Portal, Truhen und Feuerschalen. Bewegliche Dinge (Figuren, Gegner) behalten ihre Größe.
+- Getestet: Build, `npm test`, Screenshots von Dorf und Portal ohne Konsolenfehler. Nicht getestet: Dungeon-Truhen und Feuerschalen visuell, Fallen/Schilder sind noch nicht umgebaut.
