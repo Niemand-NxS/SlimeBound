@@ -50,21 +50,37 @@ export function createRenderer(parent) {
     const g = cv.getContext('2d');
     let seed = 20261219;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    // Zellen 0-7: Muster für Oberseiten (ohne Richtung, dürfen gedreht werden).
+    // Zellen 8-12: Seitenmuster mit Richtung (Bretter, Ziegel, Schichten: nur gespiegelt, nie gedreht), 13-15: richtungslos.
+    const dot = (x, y, v) => { // v: Helligkeitsänderung; y zählt von unten nach oben
+      const c = Math.max(0, Math.min(255, Math.round(Math.min(1, v) * 255)));
+      return c;
+    };
     for (let i = 0; i < 16; i++) {
-      const ox = (i % 4) * TEXN, oy = Math.floor(i / 4) * TEXN, kind = i % 8, base = 0.9 + rnd() * 0.06;
+      const row = Math.floor(i / 4), ox = (i % 4) * TEXN, oy = (3 - row) * TEXN, base = 0.9 + rnd() * 0.06;
       for (let y = 0; y < TEXN; y++) {
         for (let x = 0; x < TEXN; x++) {
           let v = base + (rnd() - 0.5) * 0.1;
-          if (kind === 1) v -= (y % 2) * 0.1;
-          else if (kind === 2) v -= (x % 3 === 0 ? 0.1 : 0);
-          else if (kind === 3) v -= ((x + y) % 2) * 0.09;
-          else if (kind === 4) v -= (rnd() < 0.22 ? 0.2 : 0);
-          else if (kind === 5) v -= (y % 3 === 0 || (x + (y > 2 ? 3 : 0)) % 6 === 0) ? 0.17 : 0;
-          else if (kind === 6) v -= ((x + y) % 4 === 0) ? 0.13 : 0;
-          else if (kind === 7) v -= (x === 0 || y === 0 || x === 5 || y === 5) ? 0.12 : 0;
-          const c = Math.max(0, Math.min(255, Math.round(Math.min(1, v) * 255)));
+          switch (i) {
+            case 1: v -= rnd() < 0.2 ? 0.2 : 0; break; // dunkle Punkte
+            case 2: v += (x * 7 + y * 3) % 5 === 0 ? 0.08 : (rnd() < 0.12 ? -0.16 : 0); break; // Halme
+            case 3: v -= ((x >> 1) + (y >> 1)) % 2 ? 0.08 : 0; break; // grobes Schachbrett
+            case 4: v -= (x + y) % 4 === 0 ? 0.12 : 0; break; // diagonale Sprenkel
+            case 5: v -= ((x >> 1) * 5 + (y >> 1) * 3) % 4 === 0 ? 0.14 : 0; break; // Flecken
+            case 6: v -= (x % 3 === 1 && y % 3 === 1) ? 0.16 : 0; break; // Raster
+            case 7: v -= (x === 0 || y === 0 || x === 5 || y === 5) ? 0.1 : 0; break; // Kante
+            case 8: v -= (y % 2 === 0 ? 0.13 : 0) + ((x + (y >> 1) * 3) % 6 === 0 && y % 2 ? 0.14 : 0); break; // Bretter
+            case 9: v -= (y % 3 === 0 || (x + (y >= 3 ? 3 : 0)) % 6 === 0) ? 0.17 : 0; break; // Ziegel
+            case 10: v -= (x % 3 === 0 ? 0.13 : 0) + ((y * 5 + (x >> 1) * 7) % 11 === 0 ? 0.1 : 0); break; // senkrechte Bretter
+            case 11: v -= (y === 2 || y === 5 || x === ((y > 2) ? 1 : 4)) ? 0.15 : 0; break; // Steinblöcke
+            case 12: v -= (y === 1 || y === 3 || y === 4 ? 0.08 : 0) + (y === 0 ? 0.14 : 0); break; // Schichten
+            case 14: v -= rnd() < 0.18 ? 0.18 : 0; break;
+            case 15: v -= rnd() < 0.3 ? (0.06 + rnd() * 0.14) : 0; break; // Geröll
+            default: break;
+          }
+          const c = dot(x, y, v);
           g.fillStyle = `rgb(${c},${c},${c})`;
-          g.fillRect(ox + x, oy + y, 1, 1);
+          g.fillRect(ox + x, oy + (TEXN - 1 - y), 1, 1);
         }
       }
     }
@@ -98,9 +114,16 @@ export function createRenderer(parent) {
             vec2 vuv = (vVn.x > vVn.y && vVn.x > vVn.z) ? vVp.zy : (vVn.y > vVn.z ? vVp.xz : vVp.xy);
             vuv /= voxUnit;
             vec2 tile = floor(vuv + 0.0001);
-            float cell = mod(floor(vVs + 0.5) + floor(fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453) * 16.0), 16.0);
+            float h1 = fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453);
+            float h2 = fract(h1 * 37.719);
+            bool isTop = vVn.y >= max(vVn.x, vVn.z);
+            float idx = mod(floor(vVs + 0.5) + floor(h1 * 8.0), 8.0) + (isTop ? 0.0 : 8.0);
             vec2 f = clamp(fract(vuv), 0.001, 0.999);
-            vec2 tuv = (vec2(mod(cell, 4.0), floor(cell / 4.0)) + f) / 4.0;
+            if (isTop || idx > 12.5) {
+              float r = floor(h2 * 4.0);   // zufällige Drehung in 90°-Schritten (nur bei richtungslosen Mustern)
+              if (r > 2.5) f = vec2(1.0 - f.y, f.x); else if (r > 1.5) f = 1.0 - f; else if (r > 0.5) f = vec2(f.y, 1.0 - f.x);
+            } else if (h2 > 0.5) f.x = 1.0 - f.x; // Muster mit Richtung: nur spiegeln
+            vec2 tuv = (vec2(mod(idx, 4.0), floor(idx / 4.0)) + f) / 4.0;
             diffuseColor.rgb *= texture2D(voxAtlas, tuv).rgb;
           }`);
     };
