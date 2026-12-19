@@ -217,3 +217,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Die Gras-Oberseite hat jetzt mehrere Varianten (zufällig pro Voxel gewählt) und wird zufällig um 90° gedreht. Erde und Laub haben ebenfalls eine Zusatzvariante.
 - Alles, was sich nicht bewegt, besteht aus den kleinen Voxeln: Welt, Häuser, Brunnen, Bäume (runde Krone aus Laub-Voxeln, Wurzeln, Rinde), Portal, Truhen und Feuerschalen. Bewegliche Dinge (Figuren, Gegner) behalten ihre Größe.
 - Getestet: Build, `npm test`, Screenshots von Dorf und Portal ohne Konsolenfehler. Nicht getestet: Dungeon-Truhen und Feuerschalen visuell, Fallen/Schilder sind noch nicht umgebaut.
+
+## Soundeffekte
+- Neue Datei `src/sfx.js`: alle Effekte werden per WebAudio synthetisiert (keine Audiodateien). Sie hängen an den Sim-Ereignissen: Hieb, Treffer, Rolle, Feuerball, Schlag, Explosion, Heilung, Schaden, Tod, Kill, Levelaufstieg, Items, Truhen, Feuerschalen, Blitz, Boss-Phasen, Portal u. a.
+- Ferne Ereignisse sind leiser (ab ca. 22 Einheiten Abstand stumm). Einstellung „Soundeffekte“ (Aus/Leise/Normal/Laut) im Startmenü.
+- Getestet: Build, `npm test`, Seite lädt ohne Fehler. Nicht getestet: wie es klingt (Sandbox ohne Ton) – Lautstärke/Klang bitte selbst prüfen. Musik im Dorf gibt es noch nicht (nur der Titelsong).

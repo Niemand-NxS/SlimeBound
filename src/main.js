@@ -1,3 +1,4 @@
+import { playSfx, setSfxVolume } from './sfx.js';
 import { ensureSignedIn } from './firebase/index.js';
 import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
 import { ABIL, ENEMIES, WORLD_EVENTS, SLIMES } from './game/data.js';
@@ -30,12 +31,13 @@ const input = createInput($('game'), slots);
 
 // ---------- Startbildschirm, Pause-Menü, Einstellungen ----------
 const SKEY = 'mucoria.settings.v1';
-const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0, music: 0.5 };
+const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0, music: 0.5, sfx: 0.5 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch { /* egal */ }
 let menuOpen = true; // Spiel pausiert, solange das Menü offen ist
 function applySettings() {
   $('s-vig').value = String(settings.vig); $('s-shadow').value = String(settings.shadow); $('s-res').value = String(settings.res);
-  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help); $('s-music').value = String(settings.music);
+  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help); $('s-music').value = String(settings.music); $('s-sfx').value = String(settings.sfx);
+  setSfxVolume(+settings.sfx);
   renderer.setQuality({ shadows: !!+settings.shadow, res: +settings.res });
   $('help').style.display = +settings.help ? 'block' : 'none';
   $('dmg').style.display = +settings.dmg ? '' : 'none';
@@ -99,7 +101,7 @@ $('cgo').addEventListener('click', () => {
   showMenu(false);
 });
 $('start').addEventListener('change', () => {
-  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value; settings.music = +$('s-music').value;
+  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value; settings.music = +$('s-music').value; settings.sfx = +$('s-sfx').value; setSfxVolume(settings.sfx);
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* egal */ }
   applySettings();
 });
@@ -300,6 +302,7 @@ function frame(now) {
 
   if (netSession) netSession.handleEvents(state);
   for (const ev of state.events) {
+    { const pl = state.player, dd = ev.x != null && pl ? Math.hypot(ev.x - pl.x, ev.z - pl.z) : 0; playSfx(ev.type, dd); }
     if (ev.type === 'talk') { if (!ui.openNpc(ev.id, `${ev.name}: ${ev.text}`)) toast(`${ev.name} (${ev.role}): ${ev.text}`, 5000); }
     else if (ev.type === 'kill') questProgress(state.char, 'kill');
     else if (ev.type === 'cleared') { questProgress(state.char, 'clear'); toast(ev.variant === 'endlos' ? `Etage ${ev.floor} geschafft! Das Portal führt auf die nächste Etage.` : `Dungeon gesäubert! +${5 * state.elvl} Gold. Das Portal bringt dich zurück ins Dorf.`, 5000); }
