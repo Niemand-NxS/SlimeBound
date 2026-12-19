@@ -38,50 +38,90 @@ export function createRenderer(parent) {
 
   // ---------- gemeinsame Ressourcen ----------
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  // ---------- 20x20-Texturen für jeden Voxel (hell, damit die Grundfarbe erhalten bleibt; harte Pixel statt Weichzeichnen) ----------
-  const VT = 20;
-  const texCache = [];
-  function voxTex(kind) {
-    if (texCache[kind]) return texCache[kind];
+
+  // ---------- 6x6-Texturen für jeden Voxel ----------
+  // 16 verschiedene 6x6-Muster in einem Atlas (4x4). Die Textur wird NICHT gestreckt: Ein Muster deckt immer genau einen Voxel
+  // (Welt: 0,5 Einheiten) bzw. 0,25 Einheiten (Modelle) ab und wird abgeschnitten, wenn die Fläche kleiner ist, bzw. wiederholt, wenn sie größer ist.
+  // Jeder Voxel (und jede Kachel großer Flächen) bekommt ein zufälliges Muster.
+  const TEXN = 6;
+  const voxAtlas = (() => {
     const cv = document.createElement('canvas');
-    cv.width = cv.height = VT;
+    cv.width = cv.height = TEXN * 4;
     const g = cv.getContext('2d');
-    let seed = 1234 + kind * 977;
+    let seed = 20261219;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const px = (x, y, v) => { const c = Math.max(0, Math.min(255, Math.round(v * 255))); g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(x, y, 1, 1); };
-    for (let y = 0; y < VT; y++) {
-      for (let x = 0; x < VT; x++) {
-        let v = 0.9 + (rnd() - 0.5) * 0.16; // feines Rauschen
-        if (kind === 1) v = 0.93 + (((y >> 1) % 2) ? -0.05 : 0.03) + (rnd() - 0.5) * 0.08; // Maserung in Zeilen
-        else if (kind === 2) { // Ziegel/Fliesen mit Fugen
-          const row = Math.floor(y / 5);
-          const xo = (x + (row % 2 ? 5 : 0)) % 10;
-          v = (y % 5 === 0 || xo === 0) ? 0.66 : 0.92 + (rnd() - 0.5) * 0.1;
-        } else if (kind === 3) { // Flecken und Kratzer
-          v = 0.92 + (rnd() - 0.5) * 0.08;
-          if (rnd() < 0.07) v -= 0.18;
-          if (rnd() < 0.04) v += 0.08;
+    for (let i = 0; i < 16; i++) {
+      const ox = (i % 4) * TEXN, oy = Math.floor(i / 4) * TEXN, kind = i % 8, base = 0.9 + rnd() * 0.06;
+      for (let y = 0; y < TEXN; y++) {
+        for (let x = 0; x < TEXN; x++) {
+          let v = base + (rnd() - 0.5) * 0.1;
+          if (kind === 1) v -= (y % 2) * 0.1;
+          else if (kind === 2) v -= (x % 3 === 0 ? 0.1 : 0);
+          else if (kind === 3) v -= ((x + y) % 2) * 0.09;
+          else if (kind === 4) v -= (rnd() < 0.22 ? 0.2 : 0);
+          else if (kind === 5) v -= (y % 3 === 0 || (x + (y > 2 ? 3 : 0)) % 6 === 0) ? 0.17 : 0;
+          else if (kind === 6) v -= ((x + y) % 4 === 0) ? 0.13 : 0;
+          else if (kind === 7) v -= (x === 0 || y === 0 || x === 5 || y === 5) ? 0.12 : 0;
+          const c = Math.max(0, Math.min(255, Math.round(Math.min(1, v) * 255)));
+          g.fillStyle = `rgb(${c},${c},${c})`;
+          g.fillRect(ox + x, oy + y, 1, 1);
         }
-        if (x === 0 || y === 0) v -= 0.05; // dezente Kante je Voxelfläche
-        px(x, y, Math.min(1, v));
       }
     }
     const t = new THREE.CanvasTexture(cv);
     t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestMipmapNearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
-    texCache[kind] = t;
     return t;
+  })();
+  // Shader-Erweiterung: Texturkoordinaten aus der Größe des Objekts (Einheiten), nicht aus der Geometrie -> nie gestreckt
+  function voxify(mat, unit) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.voxAtlas = { value: voxAtlas };
+      sh.uniforms.voxUnit = { value: unit };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float vseed;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          mat4 vxm = modelMatrix;
+          #ifdef USE_INSTANCING
+            vxm = vxm * instanceMatrix;
+          #endif
+          vec3 vxs = vec3(length(vxm[0].xyz), length(vxm[1].xyz), length(vxm[2].xyz));
+          vVp = (position + 0.5) * vxs;
+          vVn = abs(normal);
+          vVs = vseed;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D voxAtlas;\nuniform float voxUnit;\nvarying vec3 vVp;\nvarying vec3 vVn;\nvarying float vVs;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          {
+            vec2 vuv = (vVn.x > vVn.y && vVn.x > vVn.z) ? vVp.zy : (vVn.y > vVn.z ? vVp.xz : vVp.xy);
+            vuv /= voxUnit;
+            vec2 tile = floor(vuv + 0.0001);
+            float cell = mod(floor(vVs + 0.5) + floor(fract(sin(dot(tile, vec2(12.9898, 78.233)) + vVs * 3.7) * 43758.5453) * 16.0), 16.0);
+            vec2 f = clamp(fract(vuv), 0.001, 0.999);
+            vec2 tuv = (vec2(mod(cell, 4.0), floor(cell / 4.0)) + f) / 4.0;
+            diffuseColor.rgb *= texture2D(voxAtlas, tuv).rgb;
+          }`);
+    };
+    mat.customProgramCacheKey = () => 'vox';
+    return mat;
   }
+  // 16 Würfel mit je eigener Muster-Nummer (geteilt, damit nichts pro Teil neu angelegt werden muss)
+  const seedBoxes = Array.from({ length: 16 }, (_, i) => {
+    const g = unitBox.clone();
+    g.setAttribute('vseed', new THREE.BufferAttribute(new Float32Array(24).fill(i), 1));
+    return g;
+  });
+  const pickBox = () => seedBoxes[(Math.random() * 16) | 0];
   const matCache = new Map();
   const std = (color) => {
-    if (!matCache.has(color)) matCache.set(color, new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85, map: voxTex((color >>> 0) % 4) }));
+    if (!matCache.has(color)) matCache.set(color, voxify(new THREE.MeshStandardMaterial({ color: vivid(color), roughness: 0.85 }), 0.25));
     return matCache.get(color);
   };
   const basic = (color) => new THREE.MeshBasicMaterial({ color });
   const part = (g, w, h, d, color, x, y, z, cast = true) => {
-    const m = new THREE.Mesh(unitBox, std(color));
+    const m = new THREE.Mesh(pickBox(), std(color));
     m.scale.set(w, h, d);
     m.position.set(x, y, z);
     m.castShadow = cast;
@@ -100,7 +140,7 @@ export function createRenderer(parent) {
   slime.add(pivot);
   const shellMat = new THREE.MeshPhysicalMaterial({
     color: SLIME_BODY, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05,
-    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000, map: voxTex(0),
+    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000,
   });
   const shell = new THREE.Mesh(shellGeo, shellMat);
   shell.castShadow = true;
@@ -108,7 +148,7 @@ export function createRenderer(parent) {
   pivot.add(shell);
   const core = new THREE.Mesh(
     unitBox,
-    new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true, map: voxTex(3) }),
+    voxify(new THREE.MeshStandardMaterial({ color: SLIME_CORE, roughness: 0.5, emissive: 0x6a2a10, emissiveIntensity: 0.8, flatShading: true }), 0.25),
   );
   core.scale.set(0.46, 0.46, 0.46);
   let slimeKey = 'rot';
@@ -312,26 +352,73 @@ export function createRenderer(parent) {
   function addBuilding(L, p) {
     const { x0, z0, w, d, h, wall, roof, door } = p;
     const cx = x0 + w / 2, cz = z0 + d / 2;
-    for (let y = 0; y < h; y++) add(L, cx, y + 0.5, cz, w, 1, d, shade(wall, y % 2 ? 0.9 : 1.02));
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, cx + sx * (w / 2 - 0.1), h / 2, cz + sz * (d / 2 - 0.1), 0.4, h, 0.4, shade(wall, 0.68));
-    let rw = w + 1, rd = d + 1, y = h, i = 0;
-    while (rw >= 1 && rd >= 1) {
-      add(L, cx, y + 0.5, cz, rw, 1, rd, shade(roof, 1 - i * 0.05));
-      rw -= 2; rd -= 2; y += 1; i++;
-    }
-    const dark = 0x3a2a1e, glass = 0xcfe0e8;
-    const faces = { e: [x0 + w + 0.03, cz, 0.12, 1.2], w: [x0 - 0.03, cz, 0.12, 1.2], n: [cx, z0 - 0.03, 1.2, 0.12], s: [cx, z0 + d + 0.03, 1.2, 0.12] };
-    const f = faces[door];
-    add(L, f[0], 1, f[1], f[2], 2, f[3], dark);
-    if (h >= 3) {
-      for (const k of [-1, 1]) {
-        if (door !== 'e') add(L, x0 + w + 0.03, 1.8, cz + k * (d / 4), 0.12, 0.8, 0.8, glass);
-        if (door !== 'w') add(L, x0 - 0.03, 1.8, cz + k * (d / 4), 0.12, 0.8, 0.8, glass);
-        if (door !== 'n') add(L, cx + k * (w / 4), 1.8, z0 - 0.03, 0.8, 0.8, 0.12, glass);
-        if (door !== 's') add(L, cx + k * (w / 4), 1.8, z0 + d + 0.03, 0.8, 0.8, 0.12, glass);
+    const stone = shade(wall, 0.6), wood = 0x4a3220, wood2 = 0x7a5a38, glass = 0xcfe0e8;
+    const tower = Math.abs(w - d) < 1;
+    // Sockel, Wände (Bänder), Dachbalken, Eckpfosten
+    add(L, cx, 0.25, cz, w + 0.5, 0.5, d + 0.5, stone);
+    for (let y = 0; y < h; y++) add(L, cx, y + 0.5, cz, w, 1, d, shade(wall, y % 2 ? 0.92 : 1.03));
+    add(L, cx, h - 0.12, cz, w + 0.3, 0.26, d + 0.3, wood);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, cx + sx * (w / 2), (h + 0.5) / 2, cz + sz * (d / 2), 0.4, h - 0.5, 0.4, shade(wood, 1.15));
+    // Dach: Spitzturm bei quadratischem Grundriss, sonst Satteldach über die lange Seite
+    let topY = h;
+    if (tower) {
+      let rw = w + 1, y = h, i = 0;
+      while (rw >= 1) { add(L, cx, y + 0.5, cz, rw, 1, rw, shade(roof, 1 - i * 0.06)); rw -= 2; y += 1; i++; }
+      topY = y;
+    } else {
+      const rx = w >= d, lenL = rx ? w : d, span = rx ? d : w, th = 0.5;
+      let n = 0;
+      for (let sp = span + 1; sp >= 1; sp -= 2, n++) {
+        const yy = h + th * (n + 0.5), c = shade(roof, 1 - n * 0.04);
+        if (rx) add(L, cx, yy, cz, lenL + 1, th, sp, c); else add(L, cx, yy, cz, sp, th, lenL + 1, c);
+      }
+      topY = h + th * n;
+      const rc = shade(roof, 0.7); // Firstbalken
+      if (rx) add(L, cx, topY + 0.1, cz, lenL + 1.1, 0.2, 0.5, rc); else add(L, cx, topY + 0.1, cz, 0.5, 0.2, lenL + 1.1, rc);
+      if (p.name === 'Schmiede' || p.name === 'Taverne') { // Schornstein
+        const ox = rx ? -lenL / 4 : 0, oz = rx ? 0 : -lenL / 4, ch = topY + 0.7 - (h + 0.5);
+        add(L, cx + ox, h + 0.5 + ch / 2, cz + oz, 0.7, ch, 0.7, 0x7a6a60);
+        add(L, cx + ox, topY + 0.8, cz + oz, 0.9, 0.2, 0.9, 0x5a4a44);
       }
     }
-    if (p.crystal) add(L, cx, y + 0.9, cz, 0.7, 1.3, 0.7, 0x9ab8d8);
+    // Wandhilfe: Teil auf einer Hauswand (t = entlang der Wand, y = Höhe, off = Abstand von der Wand nach außen)
+    const FC = { e: [1, 0, 0, 1, d, x0 + w, cz], w: [-1, 0, 0, 1, d, x0, cz], s: [0, 1, 1, 0, w, cx, z0 + d], n: [0, -1, 1, 0, w, cx, z0] };
+    const onWall = (f, t, y, wd, ht, th, off, color) => {
+      const [nx, nz, tx, tz, , fx, fz] = FC[f];
+      add(L, fx + nx * off + tx * t, y, fz + nz * off + tz * t, Math.abs(nx) * th + Math.abs(tx) * wd, ht, Math.abs(nz) * th + Math.abs(tz) * wd, color);
+    };
+    // Tür mit Rahmen, Stufe, Vordach und Laterne
+    onWall(door, 0, 1.15, 1.6, 2.3, 0.2, 0.1, wood);
+    onWall(door, 0, 1.05, 1.2, 2.1, 0.12, 0.17, wood2);
+    onWall(door, 0.38, 1.0, 0.12, 0.12, 0.1, 0.27, 0xd8b050);
+    onWall(door, 0, 0.1, 2.0, 0.2, 0.8, 0.4, shade(stone, 1.25));
+    onWall(door, 0, 2.55, 2.0, 0.16, 0.9, 0.45, shade(roof, 0.9));
+    onWall(door, 1.4, 1.7, 0.25, 0.35, 0.25, 0.14, 0xffd060);
+    // Fenster mit Rahmen, Läden und Blumenkasten
+    const win = (f, t, y, big) => {
+      onWall(f, t, y, 1.0, 1.0, 0.14, 0.07, wood);
+      onWall(f, t, y, 0.7, 0.7, 0.12, 0.06, glass);
+      if (big) {
+        onWall(f, t - 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05));
+        onWall(f, t + 0.72, y, 0.34, 0.95, 0.12, 0.06, shade(roof, 1.05));
+        onWall(f, t, y - 0.68, 1.1, 0.22, 0.3, 0.15, 0x5a3a22);
+        onWall(f, t, y - 0.52, 0.95, 0.12, 0.24, 0.15, 0x4a8a3a);
+        onWall(f, t - 0.25, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xe05a5a);
+        onWall(f, t + 0.22, y - 0.45, 0.18, 0.14, 0.2, 0.15, 0xf0d060);
+      }
+    };
+    for (const f of ['e', 'w', 's', 'n']) {
+      const len = FC[f][4];
+      if (tower) { for (const y of [2.4, 4.6]) if (y < h - 0.6) win(f, 0, y, false); continue; }
+      if (h < 3) continue;
+      const cnt = Math.max(1, Math.floor((len - 1) / 3));
+      for (let k = 0; k < cnt; k++) {
+        const t = (k - (cnt - 1) / 2) * 3;
+        if (f === door && Math.abs(t) < 2.1) continue;
+        win(f, t, 1.8, true);
+      }
+    }
+    if (p.crystal) { add(L, cx, topY + 0.35, cz, 0.5, 0.3, 0.5, 0x5a5a70); add(L, cx, topY + 1.1, cz, 0.7, 1.3, 0.7, 0x9ab8d8); add(L, cx, topY + 1.1, cz, 0.35, 1.7, 0.35, 0xd0e8ff); }
   }
 
   function addProps(L, wd, t) {
@@ -346,10 +433,21 @@ export function createRenderer(parent) {
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 1.03, 1.0, 1.03, 0xd8c8a0);
         add(L, p.x + 0.5, 0.5, p.z + 0.5, 0.2, 1.04, 1.04, 0x2a2018);
       } else if (p.kind === 'fountain') {
-        add(L, p.x, 0.25, p.z, 2.6, 0.5, 2.6, 0x9a9a90);
-        add(L, p.x, 0.4, p.z, 2.0, 0.2, 2.0, 0x6a9ab0);
-        add(L, p.x, 0.9, p.z, 0.4, 1.0, 0.4, 0x8a8a80);
-        add(L, p.x, 1.5, p.z, 0.9, 0.2, 0.9, 0x9ab8c8);
+        const st = 0x9a9a90, dk = 0x84847a, wt = 0x4aa0c8, wl = 0x9ad4f0;
+        add(L, p.x, 0.03, p.z, 3.0, 0.06, 3.0, 0xb8b0a0); // Pflaster
+        add(L, p.x, 0.2, p.z, 2.0, 0.4, 2.0, st); // Sockel (genau die 2x2 Kollisionsfelder)
+        for (const sg of [-1, 1]) { // Beckenrand
+          add(L, p.x + sg * 0.8, 0.65, p.z, 0.4, 0.5, 2.0, shade(st, 1.05));
+          add(L, p.x, 0.65, p.z + sg * 0.8, 1.2, 0.5, 0.4, shade(st, 0.95));
+          for (const sz of [-1, 1]) add(L, p.x + sg * 0.85, 1.0, p.z + sz * 0.85, 0.5, 0.2, 0.5, dk);
+        }
+        add(L, p.x, 0.55, p.z, 1.2, 0.3, 1.2, wt); // Wasser im Becken
+        add(L, p.x, 0.55, p.z, 0.8, 0.3, 0.8, shade(st, 1.1)); // Mittelsockel
+        add(L, p.x, 1.2, p.z, 0.4, 1.0, 0.4, st); // Säule
+        add(L, p.x, 1.8, p.z, 1.1, 0.2, 1.1, shade(st, 1.08)); // obere Schale
+        add(L, p.x, 1.93, p.z, 0.8, 0.06, 0.8, wt);
+        add(L, p.x, 2.15, p.z, 0.2, 0.4, 0.2, dk); // Spitze
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(L, p.x + sx * 0.5, 1.28, p.z + sz * 0.5, 0.08, 1.0, 0.08, wl); // fallendes Wasser
       } else if (p.kind === 'pillar') {
         const x = p.x + 0.5, z = p.z + 0.5;
         add(L, x, 0.3, z, 1.4, 0.6, 1.4, shade(t.rock, 0.9));
@@ -362,9 +460,29 @@ export function createRenderer(parent) {
     }
   }
 
+  // Zerlegt jede Box in Voxel der Kantenlänge 0,5 (nur Oberfläche, verdeckte Voxel entfallen); sehr dünne Teile bleiben ganz
+  function voxelize(L, V = 0.5) {
+    const cells = [];
+    const set = new Set();
+    const key = (x, y, z) => Math.round(x * 4) + ',' + Math.round(y * 4) + ',' + Math.round(z * 4);
+    for (const b of L) {
+      const nx = b.sx < 0.75 ? 1 : Math.max(1, Math.round(b.sx / V)), ny = b.sy < 0.75 ? 1 : Math.max(1, Math.round(b.sy / V)), nz = b.sz < 0.75 ? 1 : Math.max(1, Math.round(b.sz / V));
+      const cx = b.sx / nx, cy = b.sy / ny, cz = b.sz / nz;
+      const exact = Math.abs(cx - V) < 0.02 && Math.abs(cy - V) < 0.02 && Math.abs(cz - V) < 0.02;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
+        if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1 && k > 0 && k < nz - 1) continue;
+        const c = { x: b.x - b.sx / 2 + (i + 0.5) * cx, y: b.y - b.sy / 2 + (j + 0.5) * cy, z: b.z - b.sz / 2 + (k + 0.5) * cz, sx: cx, sy: cy, sz: cz, color: b.color, exact };
+        cells.push(c);
+        if (exact) set.add(key(c.x, c.y, c.z));
+      }
+    }
+    // Voxel, die ringsum (Seiten und oben) von anderen Voxeln umgeben sind, sind nie sichtbar
+    return cells.filter((c) => !(c.exact && set.has(key(c.x + V, c.y, c.z)) && set.has(key(c.x - V, c.y, c.z)) && set.has(key(c.x, c.y, c.z + V)) && set.has(key(c.x, c.y, c.z - V)) && set.has(key(c.x, c.y + V, c.z))));
+  }
+
   function buildEnv(wd, t) {
     const W = wd.W, H = wd.H;
-    const L = [];
+    let L = [];
     // Abstand zum nächsten Leerfeld (für die verjüngte Unterseite der schwebenden Insel)
     const dist = new Int16Array(W * H).fill(99);
     const q = [];
@@ -411,7 +529,12 @@ export function createRenderer(parent) {
       }
     }
     addProps(L, wd, t);
-    const mesh = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.95, map: voxTex(3) }), L.length);
+    L = voxelize(L);
+    const wgeo = unitBox.clone();
+    const seeds = new Float32Array(L.length);
+    for (let i = 0; i < L.length; i++) seeds[i] = (Math.random() * 16) | 0;
+    wgeo.setAttribute('vseed', new THREE.InstancedBufferAttribute(seeds, 1));
+    const mesh = new THREE.InstancedMesh(wgeo, voxify(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 0.5), L.length);
     const c = new THREE.Color();
     L.forEach((v, i) => {
       m4.compose(v3.set(v.x, v.y, v.z), qI, v3s.set(v.sx, v.sy, v.sz));
@@ -478,6 +601,99 @@ export function createRenderer(parent) {
   const gemMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.4, roughness: 0.35 });
   const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
 
+  // ---------- Angriffe je Schleimart: eigene Farben und Formen ----------
+  const starRing = (pts, inner) => {
+    const sh = new THREE.Shape(); const hole = new THREE.Path();
+    for (let i = 0; i < pts * 2; i++) {
+      const r = i % 2 ? inner : 1; const a = (i * Math.PI) / pts - Math.PI / 2;
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (i) { sh.lineTo(x, y); hole.lineTo(x * 0.82, y * 0.82); } else { sh.moveTo(x, y); hole.moveTo(x * 0.82, y * 0.82); }
+    }
+    sh.holes.push(hole);
+    return new THREE.ShapeGeometry(sh);
+  };
+  const RING_GEO = {
+    star5: starRing(5, 0.45), hex: new THREE.RingGeometry(0.86, 1, 6, 1), circle: ringGeo,
+    diamond: new THREE.RingGeometry(0.86, 1, 4, 1, Math.PI / 4), tri: new THREE.RingGeometry(0.8, 1, 3, 1, Math.PI / 2), sun: starRing(8, 0.7),
+  };
+  const STYLE = {
+    rot:   { c: [0xff7a20, 0xffd040, 0xff3010], shot: 'flame', swing: 'flame', ring: 'star5', spin: 1.5 },
+    blau:  { c: [0xbfeaff, 0x5aa8ff, 0xffffff], shot: 'shard', swing: 'shard', ring: 'hex', spin: 0 },
+    gruen: { c: [0x6adf3a, 0xc8f060, 0x2a7a22], shot: 'drop', swing: 'drip', ring: 'circle', spin: 0 },
+    lila:  { c: [0xc060ff, 0xe494ff, 0x5a1a9a], shot: 'orb', swing: 'arc', ring: 'diamond', spin: 2.5 },
+    gelb:  { c: [0xfff27a, 0xf0c01c, 0xffffff], shot: 'bolt', swing: 'zig', ring: 'tri', spin: 3 },
+    weiss: { c: [0xffffff, 0xfff2b0, 0xbfe0ff], shot: 'ray', swing: 'rays', ring: 'sun', spin: 0.8 },
+  };
+  const fxBox = (g, w, h, d, color, x = 0, y = 0, z = 0, opacity = 1) => {
+    const m = new THREE.Mesh(unitBox, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }));
+    m.scale.set(w, h, d); m.position.set(x, y, z); g.add(m); return m;
+  };
+  function addRing(x, z, max, id, color) {
+    const st = STYLE[id] || { ring: 'circle', c: [0xf0c890], spin: 0 };
+    const r = new THREE.Mesh(RING_GEO[st.ring] || ringGeo, new THREE.MeshBasicMaterial({ color: color || st.c[0], transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    r.rotation.x = -Math.PI / 2;
+    r.position.set(x, 0.06, z);
+    r.userData = { life: 0.35, max, spin: st.spin };
+    scene.add(r);
+    rings.push(r);
+  }
+  // Nahkampf-Schwung: je Art eine andere Form aus Partikeln
+  function swingFx(id, x, z, dx, dz) {
+    const st = STYLE[id];
+    const base = Math.atan2(dx, dz);
+    const at = (a, r, y = 0.7) => [x + Math.sin(a) * r, y, z + Math.cos(a) * r];
+    if (!st) {
+      for (let i = 0; i < 10; i++) { const a = base + (Math.random() - 0.5) * 1.8; const [px, py, pz] = at(a, 1.4); spark(px, py, pz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4); }
+      return;
+    }
+    const col = (i) => st.c[i % st.c.length];
+    if (st.swing === 'flame') { // Feuerzunge: aufsteigende Flammen im Fächer
+      for (let i = 0; i < 16; i++) { const a = base + (Math.random() - 0.5) * 1.5; const r = 0.8 + Math.random() * 1.2; const [px, py, pz] = at(a, r, 0.5); spark(px, py, pz, Math.sin(a) * 2, 2.2 + Math.random() * 2, Math.cos(a) * 2, col(i), 0.18, 0.4, -3); }
+    } else if (st.swing === 'shard') { // Eissplitter: spitze Streifen nach vorn
+      for (let i = 0; i < 9; i++) { const a = base + (i - 4) * 0.17; const [px, py, pz] = at(a, 0.9); spark(px, py, pz, Math.sin(a) * 9, 0.2, Math.cos(a) * 9, col(i), 0.1, 0.28, 0); spark(px + Math.sin(a) * 0.4, py, pz + Math.cos(a) * 0.4, Math.sin(a) * 9, 0.2, Math.cos(a) * 9, col(i + 1), 0.07, 0.22, 0); }
+    } else if (st.swing === 'drip') { // Schleimspritzer: dicke Tropfen im Bogen
+      for (let i = 0; i < 12; i++) { const a = base + (Math.random() - 0.5) * 1.6; const [px, py, pz] = at(a, 0.9); spark(px, py + 0.2, pz, Math.sin(a) * 4, 3 + Math.random() * 2, Math.cos(a) * 4, col(i), 0.2 + Math.random() * 0.1, 0.55, 12); }
+    } else if (st.swing === 'arc') { // Arkan-Sichel: Halbkreis aus ruhenden Funken
+      for (let i = 0; i < 14; i++) { const a = base - 1.1 + (i / 13) * 2.2; const [px, py, pz] = at(a, 1.5, 0.75); spark(px, py, pz, 0, 0, 0, col(i), 0.17, 0.3, 0); }
+    } else if (st.swing === 'zig') { // Blitz: Zickzack-Linie nach vorn
+      for (let i = 0; i < 10; i++) { const off = (i % 2 ? 1 : -1) * 0.35; const r = 0.6 + i * 0.28; const px = x + Math.sin(base) * r + Math.cos(base) * off; const pz = z + Math.cos(base) * r - Math.sin(base) * off; spark(px, 0.75, pz, 0, 0, 0, col(i), 0.17, 0.2, 0); }
+    } else { // Licht: Strahlen von der Mitte
+      for (let i = 0; i < 7; i++) { const a = base + (i - 3) * 0.28; for (let k = 0; k < 3; k++) { const [px, py, pz] = at(a, 0.7 + k * 0.4); spark(px, py, pz, Math.sin(a) * 5, 0, Math.cos(a) * 5, col(k), 0.1, 0.26, 0); } }
+    }
+  }
+  // Geschoss-Aussehen je Art
+  const makeShot = (sh) => {
+    const st = STYLE[sh && sh.sl];
+    const g = new THREE.Group();
+    if (!st) {
+      g.add(new THREE.Mesh(fireGeo, basic(0xf0a040)));
+      g.add(new THREE.Mesh(fireGlow, new THREE.MeshBasicMaterial({ color: 0xd9573a, transparent: true, opacity: 0.5 })));
+      return g;
+    }
+    g.userData.st = st;
+    const [c0, c1, c2] = st.c;
+    if (st.shot === 'flame') { fxBox(g, 0.46, 0.46, 0.46, 0xff3010, 0, 0, 0, 0.9); fxBox(g, 0.32, 0.32, 0.32, c0); fxBox(g, 0.17, 0.17, 0.17, c1, 0, 0, 0.05); }
+    else if (st.shot === 'shard') { fxBox(g, 0.17, 0.17, 1.0, c0); fxBox(g, 0.1, 0.1, 0.55, c1, 0.18, 0, -0.2).rotation.y = 0.45; fxBox(g, 0.1, 0.1, 0.55, c1, -0.18, 0, -0.2).rotation.y = -0.45; fxBox(g, 0.06, 0.06, 1.15, c2); }
+    else if (st.shot === 'drop') { fxBox(g, 0.38, 0.38, 0.38, c0, 0, 0, 0, 0.92); fxBox(g, 0.16, 0.16, 0.16, c2, 0, 0.26, 0); g.userData.sat = [fxBox(g, 0.13, 0.13, 0.13, c1), fxBox(g, 0.1, 0.1, 0.1, c1)]; }
+    else if (st.shot === 'orb') { const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), new THREE.MeshBasicMaterial({ color: c0 })); g.add(o); fxBox(g, 0.2, 0.2, 0.2, 0xffffff); g.userData.orb = o; fxBox(g, 0.7, 0.05, 0.7, c1, 0, 0, 0, 0.6); }
+    else if (st.shot === 'bolt') { fxBox(g, 0.12, 0.12, 0.5, c0, -0.2, 0, -0.5).rotation.y = 0.5; fxBox(g, 0.12, 0.12, 0.5, c0, 0.2, 0, 0).rotation.y = -0.5; fxBox(g, 0.12, 0.12, 0.5, c0, -0.2, 0, 0.5).rotation.y = 0.5; fxBox(g, 0.05, 0.05, 1.5, c2, 0, 0, 0, 0.8); }
+    else { fxBox(g, 0.1, 0.1, 1.5, c0); fxBox(g, 0.24, 0.24, 1.2, c1, 0, 0, 0, 0.35); fxBox(g, 0.5, 0.05, 0.05, c2, 0, 0, 0.7, 0.9); fxBox(g, 0.05, 0.5, 0.05, c2, 0, 0, 0.7, 0.9); }
+    return g;
+  };
+  function updateShot(m, sh, t) {
+    m.position.set(sh.x, 0.8, sh.z);
+    const st = m.userData.st;
+    if (!st) { m.rotation.y = t * 8; spark(sh.x, 0.8, sh.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? (sh.color || 0xf0a040) : 0xd9573a, 0.14, 0.35, -1); return; }
+    const dir = Math.atan2(sh.vx, sh.vz);
+    const r = () => (Math.random() - 0.5);
+    if (st.shot === 'flame') { m.rotation.y = t * 9; spark(sh.x, 0.8, sh.z, r() * 0.8, 1.2, r() * 0.8, st.c[(Math.random() * 3) | 0], 0.2, 0.4, -2); }
+    else if (st.shot === 'shard') { m.rotation.y = dir; spark(sh.x - sh.vx * 0.04, 0.8, sh.z - sh.vz * 0.04, r() * 0.4, 0.1, r() * 0.4, st.c[Math.random() < 0.5 ? 0 : 2], 0.08, 0.45, 0.5); }
+    else if (st.shot === 'drop') { m.rotation.y = t * 3; const a = t * 9; m.userData.sat[0].position.set(Math.cos(a) * 0.4, 0.1, Math.sin(a) * 0.4); m.userData.sat[1].position.set(Math.cos(a + 3.1) * 0.4, -0.1, Math.sin(a + 3.1) * 0.4); if (Math.random() < 0.6) spark(sh.x, 0.6, sh.z, r() * 0.6, 0, r() * 0.6, st.c[Math.random() < 0.5 ? 0 : 2], 0.14, 0.5, 10); }
+    else if (st.shot === 'orb') { m.rotation.y = t * 5; m.userData.orb.rotation.x = t * 7; m.userData.orb.rotation.z = t * 4; const a = t * 14; spark(sh.x + Math.cos(a) * 0.5, 0.8, sh.z + Math.sin(a) * 0.5, 0, 0, 0, st.c[1], 0.1, 0.3, 0); spark(sh.x - Math.cos(a) * 0.5, 0.8, sh.z - Math.sin(a) * 0.5, 0, 0, 0, st.c[0], 0.1, 0.3, 0); }
+    else if (st.shot === 'bolt') { m.rotation.y = dir; m.scale.setScalar(0.85 + Math.random() * 0.3); spark(sh.x + r() * 0.6, 0.8 + r() * 0.4, sh.z + r() * 0.6, 0, 0, 0, Math.random() < 0.5 ? 0xffffff : st.c[0], 0.1, 0.14, 0); }
+    else { m.rotation.y = dir; if (Math.random() < 0.7) spark(sh.x - sh.vx * 0.05, 0.8 + r() * 0.3, sh.z - sh.vz * 0.05, 0, 0.3, 0, st.c[(Math.random() * 3) | 0], 0.07, 0.5, -0.3); }
+  }
+
   // Andere Spieler (aus Netzwerk-Daten): einfacher Schleim mit eigener Farbe, gleiche Hüte
   function makeRemote(r) {
     let h = 0;
@@ -486,9 +702,9 @@ export function createRenderer(parent) {
     const g = new THREE.Group();
     const pv = new THREE.Group();
     g.add(pv);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true, map: voxTex(0) }));
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true }));
     sh.castShadow = true;
-    const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true, map: voxTex(3) }));
+    const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true }));
     co.scale.setScalar(0.46);
     pv.add(sh, co);
     for (const sx of [-1, 1]) {
@@ -573,33 +789,23 @@ export function createRenderer(parent) {
   }
 
   let needRebuild = false;
+  let curSlime = 'rot'; // Schleimart des eigenen Spielers (bestimmt Form und Farbe der Angriffe)
   function handleEvent(ev, p) {
     switch (ev.type) {
       case 'roll': spring.sy = 0.55; spring.v = 0; burst(p.x, p.z, 8, [0xe9c9a0, 0xb89a74], 2.5, 1.5, 0.12, 0.5, 0.1); break;
       case 'swing':
         spring.v += 6;
-        for (let i = 0; i < 10; i++) {
-          const a = Math.atan2(ev.dx, ev.dz) + (Math.random() - 0.5) * 1.8;
-          spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
-        }
+        swingFx(curSlime, ev.x, ev.z, ev.dx, ev.dz);
         break;
       case 'rfx': { // Aktionen anderer Spieler: nur Partikel/Ringe, kein Wackeln der eigenen Kamera
+        const st = STYLE[ev.sc];
         if (ev.k === 'roll') burst(ev.x, ev.z, 8, [0xe9c9a0, 0xb89a74], 2.5, 1.5, 0.12, 0.5, 0.1);
-        else if (ev.k === 'swing') {
-          for (let i = 0; i < 10; i++) {
-            const a = Math.atan2(ev.dx, ev.dz) + (Math.random() - 0.5) * 1.8;
-            spark(ev.x + Math.sin(a) * 1.4, 0.7, ev.z + Math.cos(a) * 1.4, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, [0xf0a040, 0xd9573a][i % 2], 0.14, 0.3, 4);
-          }
-        } else if (ev.k === 'fire') burst(ev.x, ev.z, 6, [ev.color || 0xf0e0a0, 0xffffff], 2.5, 2, 0.1, 0.35, 0.6);
+        else if (ev.k === 'swing') swingFx(ev.sc, ev.x, ev.z, ev.dx, ev.dz);
+        else if (ev.k === 'fire') burst(ev.x, ev.z, 6, st ? st.c : [ev.color || 0xf0e0a0, 0xffffff], 2.5, 2, 0.1, 0.35, 0.6);
         else if (ev.k === 'heal') burst(ev.x, ev.z, 16, [ev.color || 0x70e090, 0xf4efe2], 2.5, 3, 0.12, 0.7, -0.2);
         else if (ev.k === 'slam') {
-          const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ev.color || 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
-          r.rotation.x = -Math.PI / 2;
-          r.position.set(ev.x, 0.06, ev.z);
-          r.userData = { life: 0.35, max: ev.r || 3 };
-          scene.add(r);
-          rings.push(r);
-          burst(ev.x, ev.z, 20, [0xb89a74, 0x8a7a60, ev.color || 0xf0a040], 5, 3, 0.16, 0.6, 0.15);
+          addRing(ev.x, ev.z, ev.r || 3, ev.sc, ev.color || (st && st.c[0]));
+          burst(ev.x, ev.z, 20, [0xb89a74, 0x8a7a60, ...(st ? st.c : [ev.color || 0xf0a040])], 5, 3, 0.16, 0.6, 0.15);
         }
         break;
       }
@@ -608,13 +814,9 @@ export function createRenderer(parent) {
         break;
       case 'slam': {
         spring.sy = 0.5; spring.v = 0; shake = Math.max(shake, 0.3);
-        const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ev.color || 0xf0c890, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
-        r.rotation.x = -Math.PI / 2;
-        r.position.set(ev.x, 0.06, ev.z);
-        r.userData = { life: 0.35, max: ev.r };
-        scene.add(r);
-        rings.push(r);
-        burst(ev.x, ev.z, 26, [0xb89a74, 0x8a7a60, ev.color || 0xf0a040], 5, 3, 0.16, 0.6, 0.15);
+        const st = STYLE[curSlime];
+        addRing(ev.x, ev.z, ev.r || 3, curSlime, ev.color || (st && st.c[0]));
+        burst(ev.x, ev.z, 26, [0xb89a74, 0x8a7a60, ...(st ? st.c : [ev.color || 0xf0a040])], 5, 3, 0.16, 0.6, 0.15);
         break;
       }
       case 'fire': spring.v -= 4; break;
@@ -649,6 +851,7 @@ export function createRenderer(parent) {
     const t = state.time;
     const speed = Math.hypot(p.vx, p.vz);
 
+    curSlime = state.char && state.char.slime;
     for (const ev of state.events) handleEvent(ev, p);
     state.events.length = 0;
     if (needRebuild) { needRebuild = false; setTheme(state); }
@@ -828,11 +1031,7 @@ export function createRenderer(parent) {
       if (d.m.userData.flashM) d.m.userData.flashM.material.opacity = 0.6 * (1 - k);
       if (k >= 1) { scene.remove(d.m); dying.splice(i, 1); }
     }
-    sync(shots, state.shots, makeFire, (m, sh) => {
-      m.position.set(sh.x, 0.8, sh.z);
-      m.rotation.y = t * 8;
-      spark(sh.x, 0.8, sh.z, (Math.random() - 0.5) * 0.8, 0.6, (Math.random() - 0.5) * 0.8, Math.random() < 0.5 ? (sh.color || 0xf0a040) : 0xd9573a, 0.14, 0.35, -1);
-    });
+    sync(shots, state.shots, makeShot, (m, sh) => updateShot(m, sh, t));
     sync(eshots, state.eshots, makeSeed, (m, sh) => { m.position.set(sh.x, 0.7, sh.z); m.rotation.y = t * 6; m.rotation.x = t * 4; });
     sync(
       loot, state.loot,
@@ -905,6 +1104,7 @@ export function createRenderer(parent) {
       r.userData.life -= dt;
       const k = 1 - Math.max(0, r.userData.life) / 0.35;
       r.scale.setScalar(0.3 + k * r.userData.max);
+      r.rotation.z += (r.userData.spin || 0) * dt;
       r.material.opacity = 0.8 * (1 - k);
       if (r.userData.life <= 0) { scene.remove(r); r.material.dispose(); rings.splice(i, 1); }
     }
@@ -962,5 +1162,5 @@ export function createRenderer(parent) {
     sun.castShadow = shadows;
     scene.traverse((o) => { if (o.material) { for (const m of [].concat(o.material)) m.needsUpdate = true; } });
   }
-  return { setTheme, render, screenToGround, project, setQuality };
+  return { setTheme, render, screenToGround, project, setQuality, debugCounts: () => ({ parts: parts.length, rings: rings.length }) };
 }

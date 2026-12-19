@@ -123,7 +123,7 @@ export class Session {
     const p = this.peers.get(from);
     if (m.t === 'fx') { // Angriffe/Rollen anderer Spieler nur anzeigen (kein Spielinhalt, nichts wird verrechnet)
       const f = (v) => (Number.isFinite(+v) ? +v : 0);
-      if (p && ['swing', 'fire', 'slam', 'heal', 'roll'].includes(m.k) && p.meta.md === s.mode) s.events.push({ type: 'rfx', k: m.k, x: f(m.x), z: f(m.z), dx: f(m.dx), dz: f(m.dz), r: Math.min(12, Math.max(0, f(m.r))), color: f(m.c) | 0 });
+      if (p && ['swing', 'fire', 'slam', 'heal', 'roll'].includes(m.k) && p.meta.md === s.mode) s.events.push({ type: 'rfx', k: m.k, x: f(m.x), z: f(m.z), dx: f(m.dx), dz: f(m.dz), r: Math.min(12, Math.max(0, f(m.r))), color: f(m.c) | 0, sc: String(m.sc || p.meta.sc || '').slice(0, 8) });
       return;
     }
     if (m.t === 'hit' && this.isHost() && s.netMode === 'host' && p) {
@@ -195,7 +195,7 @@ export class Session {
     for (const ev of s.events) {
       if (group && ['swing', 'fire', 'slam', 'heal', 'roll'].includes(ev.type)) {
         const pl = s.player;
-        this.tr.sendMsg({ t: 'fx', k: ev.type, x: r2(ev.x ?? pl.x), z: r2(ev.z ?? pl.z), dx: r2(ev.dx ?? 0), dz: r2(ev.dz ?? 0), r: r2(ev.r ?? 0), c: ev.color ?? 0 });
+        this.tr.sendMsg({ t: 'fx', k: ev.type, x: r2(ev.x ?? pl.x), z: r2(ev.z ?? pl.z), dx: r2(ev.dx ?? 0), dz: r2(ev.dz ?? 0), r: r2(ev.r ?? 0), c: ev.color ?? 0, sc: s.char.slime });
       }
       if (ev.type === 'nethit' && s.netMode === 'client') this.tr.sendMsg({ t: 'hit', to: this.hostId(), id: ev.id, dmg: ev.dmg, crit: !!ev.crit });
       else if (ev.type === 'netburn' && s.netMode === 'client') this.tr.sendMsg({ t: 'burn', to: this.hostId(), id: ev.id, t2: ev.t, dmg: ev.dmg });

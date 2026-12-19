@@ -383,7 +383,7 @@ function useAbility(s, id, ax, az) {
   const dmg = s.stats.magDmg * (ab.dmg || 0) * mul;
   p.fx = ax; p.fz = az;
   if (ab.kind === 'proj') {
-    s.shots.push({ id: nid(), x: p.x + ax * 0.9, z: p.z + az * 0.9, vx: ax * ab.speed, vz: az * ab.speed, life: ab.life, dmg, splash: ab.splash || 0, status: ab.status, color: ab.color, ab: id });
+    s.shots.push({ id: nid(), x: p.x + ax * 0.9, z: p.z + az * 0.9, vx: ax * ab.speed, vz: az * ab.speed, life: ab.life, dmg, splash: ab.splash || 0, status: ab.status, color: ab.color, ab: id, sl: s.char.slime });
     s.events.push({ type: 'fire', x: p.x, z: p.z, color: ab.color });
   } else if (ab.kind === 'burst') {
     aoe(s, p.x, p.z, ab.r, dmg, ab.kn, ab.status);
@@ -645,7 +645,7 @@ export function step(s, inp, dt) {
         s.events.push({ type: 'swing', x: p.x, z: p.z, dx: ax, dz: az });
       } else {
         const sp = wp.speed;
-        s.shots.push({ id: nid(), x: p.x + ax * 0.9, z: p.z + az * 0.9, vx: ax * sp, vz: az * sp, life: wp.life, dmg: base, splash: 0, weapon: true, color: 0xf0e0a0 });
+        s.shots.push({ id: nid(), x: p.x + ax * 0.9, z: p.z + az * 0.9, vx: ax * sp, vz: az * sp, life: wp.life, dmg: base, splash: 0, weapon: true, color: 0xf0e0a0, sl: s.char.slime });
         s.events.push({ type: 'fire', x: p.x, z: p.z, color: 0xf0e0a0 });
       }
     }

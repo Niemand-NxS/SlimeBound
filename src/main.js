@@ -393,4 +393,4 @@ showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__mucoria = { ui, music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
+window.__mucoria = { ui, renderer, music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
