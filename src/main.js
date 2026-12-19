@@ -109,17 +109,22 @@ setInterval(() => { if (menuOpen && !$('startmain').hidden) showMenu(true, menuS
 $('pausebtn').addEventListener('click', () => { if (!menuOpen) showMenu(true); });
 addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (ui.isOpen()) ui.toggle(false); else showMenu(!menuOpen); });
 
-// ---------- Titelmusik: läuft nur auf dem Startbildschirm (nicht im Pausenmenü/Spiel), blendet weich ein/aus ----------
-const bgm = new Audio(import.meta.env.BASE_URL + 'titelsong.mp3');
-bgm.loop = true; bgm.preload = 'none'; bgm.volume = 0;
-const musicWant = () => (menuOpen && !menuStarted && $('start').style.display !== 'none' ? +settings.music || 0 : 0);
+// ---------- Musik: Hauptthema auf Startbildschirm und im Dorf, eigener Song im Dungeon; blendet weich über ----------
+const mk = (f) => { const a = new Audio(import.meta.env.BASE_URL + f); a.loop = true; a.preload = 'none'; a.volume = 0; return a; };
+const bgm = mk('titelsong.mp3'), dgm = mk('dungeonsong.mp3');
+const onStart = () => menuOpen && !menuStarted && $('start').style.display !== 'none';
+const wantTrack = () => (onStart() || !state || state.world.kind !== 'dungeon' ? bgm : dgm);
+const musicVol = () => (+settings.music || 0) * (menuOpen && !onStart() ? 0.45 : 1); // im Pausenmenü leiser
 setInterval(() => {
-  const w = musicWant();
-  if (w > 0 && bgm.paused) bgm.play().catch(() => { /* Browser erlaubt Ton erst nach erster Eingabe */ });
-  bgm.volume = Math.max(0, Math.min(1, bgm.volume + Math.max(-0.04, Math.min(0.02, w - bgm.volume))));
-  if (w === 0 && bgm.volume < 0.005 && !bgm.paused) bgm.pause();
+  const cur = wantTrack(), v = musicVol();
+  for (const a of [bgm, dgm]) {
+    const w = a === cur ? v : 0;
+    if (w > 0 && a.paused) a.play().catch(() => { /* Browser erlaubt Ton erst nach erster Eingabe */ });
+    a.volume = Math.max(0, Math.min(1, a.volume + Math.max(-0.04, Math.min(0.02, w - a.volume))));
+    if (w === 0 && a.volume < 0.005 && !a.paused) a.pause();
+  }
 }, 100);
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (musicWant() > 0 && bgm.paused) bgm.play().catch(() => {}); }, { once: false, passive: true });
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { const a = wantTrack(); if (musicVol() > 0 && a.paused) a.play().catch(() => {}); }, { once: false, passive: true });
 
 let run = 0;
 // ---------- Mehrspieler ----------
@@ -396,4 +401,4 @@ showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
 
 // Test-Zugriff (nur lesen): erlaubt automatisierte Prüfungen im Browser
-window.__mucoria = { ui, renderer, music: bgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };
+window.__mucoria = { ui, renderer, music: bgm, dungeonMusic: dgm, get state() { return state; }, get net() { return netSession; }, enter, setParty: (c) => { partyCode = c; } };

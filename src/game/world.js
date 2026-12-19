@@ -200,15 +200,16 @@ export function generateDungeon(rng) {
         const zb = d < 0 ? gz : z0 + 3;
         let free = true;
         for (let zz = za; zz <= zb && free; zz++) {
-          for (let xx = gx - 2; xx <= gx + 2; xx++) {
+          for (let xx = gx - 2; xx <= gx + 3; xx++) {
             if (xx < 1 || zz < 1 || xx >= W - 1 || zz >= H - 1 || w.tiles[zz * W + xx] !== T.VOID) { free = false; break; }
           }
         }
         if (!free) continue;
-        carve(w, gx - 1, z0, gx + 1, z0 + 2);
-        w.secret = { gx, gz, broken: false, room: i };
-        w.props.push({ kind: 'crack', x: gx, z: gz });
-        w.chests.push({ id: 'c_sec', x: gx + 0.5, z: z0 + 1.5, room: i, kind: 'secret' });
+        carve(w, gx - 1, z0, gx + 2, z0 + 2);
+        // Die Lücke ist 2 Felder breit (der Schleim ist 1,4 breit und passt sonst nicht durch)
+        w.secret = { gx, gz, gw: 2, broken: false, room: i };
+        w.props.push({ kind: 'crack', x: gx, z: gz }, { kind: 'crack', x: gx + 1, z: gz });
+        w.chests.push({ id: 'c_sec', x: gx + 1, z: z0 + 1.5, room: i, kind: 'secret' });
         break outer;
       }
     }
@@ -217,7 +218,7 @@ export function generateDungeon(rng) {
 }
 
 // ---------------------------------------------------------------- Dorf
-export function generateVillage(rng) {
+function genVillageCore(rng) {
   const W = 44, H = 44;
   const w = makeWorld('village', W, H);
   const cx = 22, cz = 22;
@@ -277,6 +278,45 @@ export function generateVillage(rng) {
   for (let i = 0; i < 40; i++) {
     const x = 1 + Math.floor(rng() * (W - 2));
     const z = 1 + Math.floor(rng() * (H - 2));
+    if (w.tiles[z * W + x] !== T.FLOOR) continue;
+    w.props.push({ kind: 'flower', x: x + 0.2 + rng() * 0.6, z: z + 0.2 + rng() * 0.6, color: [0xd9c25a, 0xe0e0d0, 0xc46a5a, 0x9a7ac0][i % 4] });
+  }
+  return w;
+}
+
+// Dorfinsel: Kern (44x44) wird in eine größere Welt (54x54) gesetzt, die Insel bekommt einen breiteren Rand mit Bäumen und Blumen
+export function generateVillage(rng) {
+  const core = genVillageCore(rng);
+  const O = 5, W = 54, H = 54, cx = 27, cz = 27;
+  const w = makeWorld('village', W, H);
+  for (let z = 0; z < core.H; z++) for (let x = 0; x < core.W; x++) w.tiles[(z + O) * W + x + O] = core.tiles[z * core.W + x];
+  for (let z = 0; z < H; z++) {
+    for (let x = 0; x < W; x++) {
+      const dx = (x + 0.5 - cx) / 23.5, dz = (z + 0.5 - cz) / 21.5;
+      const ang = Math.atan2(dz, dx);
+      const rim = 0.95 + 0.06 * Math.sin(ang * 3 + 0.7) + 0.035 * Math.sin(ang * 7 + 1.9);
+      if (dx * dx + dz * dz <= rim * rim && w.tiles[z * W + x] === T.VOID) w.tiles[z * W + x] = T.FLOOR;
+    }
+  }
+  for (const p of core.props) { if (p.x0 != null) { p.x0 += O; p.z0 += O; } else { p.x += O; p.z += O; } w.props.push(p); }
+  for (const n of core.npcs) { n.x += O; n.z += O; w.npcs.push(n); }
+  for (const pt of core.portals) { pt.x += O; pt.z += O; w.portals.push(pt); }
+  w.spawn = { x: core.spawn.x + O, z: core.spawn.z + O };
+  // zusätzliche Bäume und Blumen im neuen Außenring
+  let placed = 0;
+  for (let tries = 0; tries < 600 && placed < 14; tries++) {
+    const x = 2 + Math.floor(rng() * (W - 4)), z = 2 + Math.floor(rng() * (H - 4));
+    const inCore = x >= O && x < O + core.W && z >= O && z < O + core.H && Math.hypot(x + 0.5 - cx, z + 0.5 - cz) < 19;
+    if (inCore || w.tiles[z * W + x] !== T.FLOOR) continue;
+    let ok = true;
+    for (let dz = -1; dz <= 1 && ok; dz++) for (let dx = -1; dx <= 1; dx++) if (w.tiles[(z + dz) * W + x + dx] === T.SOLID) { ok = false; break; }
+    if (!ok) continue;
+    w.tiles[z * W + x] = T.SOLID;
+    w.props.push({ kind: 'tree', x, z, r: 0.9 + rng() * 0.5 });
+    placed++;
+  }
+  for (let i = 0; i < 30; i++) {
+    const x = 1 + Math.floor(rng() * (W - 2)), z = 1 + Math.floor(rng() * (H - 2));
     if (w.tiles[z * W + x] !== T.FLOOR) continue;
     w.props.push({ kind: 'flower', x: x + 0.2 + rng() * 0.6, z: z + 0.2 + rng() * 0.6, color: [0xd9c25a, 0xe0e0d0, 0xc46a5a, 0x9a7ac0][i % 4] });
   }

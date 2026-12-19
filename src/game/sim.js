@@ -253,12 +253,13 @@ function aoe(s, x, z, r, dmg, kn, status, canCrit = true) {
 function tryBreak(s, x, z, r) {
   const sec = s.world.secret;
   if (!sec || sec.broken) return;
-  if (Math.hypot(sec.gx + 0.5 - x, sec.gz + 0.5 - z) < r + 1.2) {
+  if (Math.hypot(sec.gx + 1 - x, sec.gz + 0.5 - z) < r + 1.7) {
     sec.broken = true;
-    s.world.tiles[sec.gz * s.world.W + sec.gx] = T.FLOOR;
+    for (let i = 0; i < (sec.gw || 1); i++) s.world.tiles[sec.gz * s.world.W + sec.gx + i] = T.FLOOR;
     s.world.props = s.world.props.filter((p) => p.kind !== 'crack');
+    for (let i = 0; i < (sec.gw || 1); i++) s.world.props.push({ kind: 'rubble', x: sec.gx + i, z: sec.gz });
     s.flowCell = -1;
-    s.events.push({ type: 'secret' });
+    s.events.push({ type: 'secret', x: sec.gx + 1, z: sec.gz + 0.5 });
   }
 }
 

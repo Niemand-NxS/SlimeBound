@@ -523,8 +523,25 @@ export function createRenderer(parent) {
         }
         void hh;
       } else if (p.kind === 'crack') {
-        add(L, p.x + 0.5, 0.5, p.z + 0.5, 1.03, 1.0, 1.03, 0xd8c8a0);
-        add(L, p.x + 0.5, 0.5, p.z + 0.5, 0.2, 1.04, 1.04, 0x2a2018);
+        // Rissige Wand: hellere, brüchige Steine mit dunklen Rissen, Geröll am Fuß
+        for (let yy = 0; yy < 2; yy++) {
+          const hk = hash(p.x * 7 + yy, p.z * 3);
+          add(L, p.x + 0.5, 0.5 + yy, p.z + 0.5, 1.03, 1.0, 1.03, shade(0xd8c8a0, 0.9 + hk * 0.15), M.stone);
+          for (let c = 0; c < 3; c++) { // gezackte Risse (dünne dunkle Leisten an allen vier Seiten)
+            const ox = (hash(p.x + c * 5, p.z + yy * 11) - 0.5) * 0.7, oy = (hash(p.x + c * 3, p.z + yy * 7 + 1) - 0.5) * 0.7;
+            add(L, p.x + 0.5 + ox, 0.5 + yy + oy, p.z + 0.5, 0.08, 0.45, 1.06, 0x241a12);
+            add(L, p.x + 0.5, 0.5 + yy + oy, p.z + 0.5 + ox, 1.06, 0.08, 0.45, 0x241a12);
+            add(L, p.x + 0.5 + ox, 0.5 + yy, p.z + 0.5 + oy * 0.4, 1.06, 0.4, 0.08, 0x241a12);
+          }
+        }
+        for (let c = 0; c < 4; c++) add(L, p.x + 0.15 + hash(p.x + c, p.z) * 0.7, 0.125, p.z + (c % 2 ? -0.2 : 1.2), 0.25, 0.25, 0.25, shade(0xa89878, 0.8 + c * 0.07), M.stone);
+      } else if (p.kind === 'rubble') {
+        // aufgebrochene Wand: Geröllhaufen in der Lücke
+        for (let c = 0; c < 9; c++) {
+          const hx = hash(p.x * 5 + c, p.z * 3), hz = hash(p.x * 3, p.z * 5 + c);
+          add(L, p.x + 0.12 + hx * 0.76, 0.125, p.z + 0.12 + hz * 0.76, 0.25, 0.25, 0.25, shade(0xa89878, 0.65 + hx * 0.35), M.stone);
+          if (c < 3) add(L, p.x + 0.25 + hz * 0.5, 0.375, p.z + 0.25 + hx * 0.5, 0.25, 0.25, 0.25, shade(0x90846a, 0.7 + hz * 0.3), M.stone);
+        }
       } else if (p.kind === 'fountain') {
         const st = 0x9a9a90, dk = 0x84847a, wt = 0x4aa0c8, wl = 0x9ad4f0;
         add(L, p.x, 0.03, p.z, 3.0, 0.06, 3.0, 0xb8b0a0, M.stone); // Pflaster
@@ -930,7 +947,7 @@ export function createRenderer(parent) {
       case 'phase': shake = Math.max(shake, 0.5); break;
       case 'expose': burst(ev.x, ev.z, 26, [0xffd040, 0xffffff], 4, 5, 0.14, 0.8, 1.2); break;
       case 'summon': burst(ev.x, ev.z, 20, [0x5a8a30, 0x3a2a1a], 4, 3, 0.16, 0.7, 0.3); break;
-      case 'secret': shake = Math.max(shake, 0.4); needRebuild = true; break;
+      case 'secret': shake = Math.max(shake, 0.6); needRebuild = true; burst(ev.x ?? p.x, ev.z ?? p.z, 60, [0xd8c8a0, 0xa89878, 0x6a5e48, 0x2a2018], 4.5, 5, 0.16, 1.1, 0.6); burst(ev.x ?? p.x, ev.z ?? p.z, 30, [0xcfc4ac, 0xe6dcc4], 1.5, 1.2, 0.35, 1.8, 0.8); break;
       case 'bossdead': shake = Math.max(shake, 0.7); burst(ev.x, ev.z, 80, [0xffd040, 0x5a8a30, 0xffffff, 0x3a2a1a], 7, 8, 0.2, 1.4, 0.8); break;
       case 'levelup': burst(p.x, p.z, 50, [0xffd040, 0xffffff, 0xff9020], 6, 7, 0.14, 1.2, -0.3); break;
       case 'explode':
@@ -1064,6 +1081,16 @@ export function createRenderer(parent) {
     }
     // Staubwölkchen unter den Füßen beim Rollen
     if (p.rollT > 0 && Math.random() < dt * 40) spark(p.x, 0.1, p.z, (Math.random() - 0.5) * 1.2, 0.8, (Math.random() - 0.5) * 1.2, 0xd8c8a8, 0.12, 0.35, 2);
+    // Rissige Wand: bröselt, Staub und kleine Steine rieseln, ein violetter Schimmer dringt durch
+    if (state.world.secret && !state.world.secret.broken) {
+      const sc = state.world.secret, cx = sc.gx + 1, cz = sc.gz + 0.5;
+      if (Math.hypot(p.x - cx, p.z - cz) < 16 && Math.random() < dt * 14) {
+        const px = sc.gx + Math.random() * 2, py = 0.3 + Math.random() * 1.8, zz = cz + (Math.random() < 0.5 ? -0.55 : 0.55);
+        if (Math.random() < 0.3) spark(px, py, zz, 0, -0.5, 0, 0x6a5e48, 0.08, 0.7, 9); // Steinchen fällt
+        else spark(px, py, zz, (Math.random() - 0.5) * 0.3, -0.2, 0, 0xcfc4ac, 0.1, 1.4, 0.3); // Staub
+        if (Math.random() < 0.12) spark(sc.gx + Math.random() * 2, 0.4 + Math.random() * 1.2, zz, 0, 0.5, 0, 0xb070ff, 0.07, 1.0, -0.2); // Schimmer
+      }
+    }
     for (const m of portalMeshes) {
       const pt = m.userData.pt;
       m.userData.plane.material.opacity = 0.4 + Math.sin(t * 3) * 0.1;

@@ -227,3 +227,10 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - Fehler: Die Kachel für Variante/Drehung wurde aus der lokalen Position im einzelnen Voxel berechnet, daher war sie für jedes Voxel gleich (alle Texturen identisch, nie gedreht). Jetzt kommt sie aus der Weltposition des Voxel-Mittelpunkts.
 - Der Boden hatte Farbvariation pro großer Kachel (1×1, Schachbrett). Jetzt variiert die Farbe pro kleinem Voxel (0,5).
 - Getestet: Build, `npm test`, Screenshot vom Dorf (Variation und Drehung sichtbar, keine Konsolenfehler).
+
+## Größere Insel, Geheimwand, Musik
+- **Dorfinsel:** 54×54 statt 44×44, breiterer Außenring mit zusätzlichen Bäumen und Blumen. Gebäude, NPCs, Portal und Spawn sind unverändert (Kern ist verschoben).
+- **Rissige Wand (Fix):** Die Lücke war 1 Feld breit, der Schleim ist 1,4 breit (`playerR` 0,7) und kam nie durch. Jetzt 2 Felder breit; der Geheimraum ist entsprechend breiter und prüft einen zusätzlichen Rand, damit er nicht versehentlich an einen Gang grenzt (sonst wäre er ohne Aufbrechen erreichbar).
+- **Design:** Die rissige Wand besteht aus hellen, brüchigen Steinen mit dunklen Rissen und Geröll am Fuß; es rieseln Staub, Steinchen und violetter Schimmer. Beim Aufbrechen: Erschütterung, Brocken- und Staubwolke, danach bleibt ein Geröllhaufen in der Lücke.
+- **Musik:** Hauptthema (Beneath The Cavern Floor) im Startmenü und im Dorf, neuer Song (Blade of the Sunken Hall, `public/dungeonsong.mp3`) im Dungeon, weicher Übergang; im Pausenmenü leiser. Einstellung „Musik“.
+- Getestet: `npm test`, Simulation (Spieler läuft durch die Lücke in 12 Seeds), Screenshots von Dorf, Wand und Geröll, Musikzustand per Browser. Nicht getestet: wie die Musik klingt (Sandbox ohne Ton).
