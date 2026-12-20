@@ -3,7 +3,7 @@ import { ensureSignedIn } from './firebase/index.js';
 import { createState, step, CFG, refreshStats, abilCd } from './game/sim.js';
 import { ABIL, ENEMIES, WORLD_EVENTS, SLIMES } from './game/data.js';
 const ENEMY_NAME = Object.fromEntries(Object.entries(ENEMIES).map(([k, v]) => [k, v.name]));
-import { xpNeed, ultOf, MAX_LEVEL, createChar } from './game/char.js';
+import { xpNeed, ultOf, MAX_LEVEL, createChar, addXp } from './game/char.js';
 import { createUI } from './ui.js';
 import { ensureQuests, questProgress, themeById } from './game/town.js';
 import { Session } from './net/session.js';
@@ -396,6 +396,32 @@ function frame(now) {
   renderer.render(state, dt);
   requestAnimationFrame(frame);
 }
+
+// ---------- Admin-Cheats (nur sichtbar für HUB-Admins; mit Mitspielern gesperrt) ----------
+try {
+  if (window.NXS_NET && window.NXS_NET.addCheat) {
+    const online = () => !!(netSession && netSession.active().length > 0);
+    const free = () => !online();
+    const flags = { god: false, cd: false };
+    const BASE_SPEED = CFG.speed;
+    setInterval(() => {
+      try {
+        if (online() || !state || !state.player) return;
+        const p = state.player;
+        if (flags.god && !p.dead) { p.hp = p.maxHp; p.invuln = Math.max(p.invuln, 0.2); }
+        if (flags.cd) { p.cd.atk = 0; p.cd.heavy = 0; p.cd.roll = 0; p.cd.ult = 0; p.cd.pot = 0; p.cd.a[0] = 0; p.cd.a[1] = 0; p.cd.a[2] = 0; }
+      } catch { /* egal */ }
+    }, 50);
+    const add = (c) => window.NXS_NET.addCheat(Object.assign({ group: 'Dieses Spiel', when: free }, c));
+    add({ name: 'Unverwundbar', type: 'toggle', run: (v) => { flags.god = !!v; } });
+    add({ name: 'Keine Abklingzeiten', type: 'toggle', run: (v) => { flags.cd = !!v; } });
+    add({ name: 'Heilen', type: 'button', run: () => { if (online()) return; state.player.hp = state.player.maxHp; state.player.dead = false; } });
+    add({ name: '+10.000 Gold', type: 'button', run: () => { if (online()) return; state.char.gold += 10000; ui.refresh(); saveLocal(state.char); } });
+    add({ name: '+10 Tränke', type: 'button', run: () => { if (online()) return; state.char.potions += 10; ui.refresh(); saveLocal(state.char); } });
+    add({ name: '+1 Stufe', type: 'button', run: () => { if (online() || state.char.level >= MAX_LEVEL) return; addXp(state.char, xpNeed(state.char.level)); refreshStats(state); state.player.hp = state.player.maxHp; ui.refresh(); saveLocal(state.char); } });
+    add({ name: 'Geschwindigkeit', type: 'number', min: 0.5, max: 3, step: 0.25, get: () => CFG.speed / BASE_SPEED, run: (v) => { CFG.speed = online() ? BASE_SPEED : BASE_SPEED * (+v || 1); } });
+  }
+} catch { /* Cheats optional */ }
 applySettings();
 showMenu(params.get('menu') !== 'off', false);
 requestAnimationFrame(frame);
