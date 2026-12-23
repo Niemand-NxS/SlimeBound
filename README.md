@@ -239,3 +239,7 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - `src/game/outline.js`: dunkle Linien (ca. 2 px) an allen Stufen, Kanten und Silhouetten, für Welt, Figuren und Gegner. Voxel, die bündig nebeneinander liegen, bekommen keine Linie (Nachbearbeitung aus dem Tiefenbild).
 - Die Schleim-Hülle schreibt dafür jetzt ins Tiefenbild.
 - Getestet: Build, `npm test`, Screenshots von Dorf und Dungeon ohne Konsolenfehler. Nicht getestet: Leistung auf echter Hardware und schwachen Handys (ein zusätzlicher Durchgang pro Bild).
+
+## Kontur-Einstellungen
+- Standard: Linien in der Farbe der Fläche, abgedunkelt. Im Startmenü wählbar: „Konturen“ (Dunkel / Hell / Aus) und „Konturstärke“ (Dünn / Normal / Dick). „Aus“ spart auch den zusätzlichen Zeichendurchgang.
+- Getestet: Build, `npm test`, Umschalten im Browser (Screenshots), Einstellung bleibt nach Neuladen gespeichert. Nicht getestet: die drei Stärken einzeln, Leistung auf schwachen Geräten.

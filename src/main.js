@@ -31,14 +31,14 @@ const input = createInput($('game'), slots);
 
 // ---------- Startbildschirm, Pause-Menü, Einstellungen ----------
 const SKEY = 'mucoria.settings.v1';
-const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0, music: 0.5, sfx: 0.5 };
+const settings = { vig: 0.8, shadow: 1, res: 1, dmg: 1, help: 0, music: 0.5, sfx: 0.5, outline: 'dunkel', outlineW: 1.7 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch { /* egal */ }
 let menuOpen = true; // Spiel pausiert, solange das Menü offen ist
 function applySettings() {
   $('s-vig').value = String(settings.vig); $('s-shadow').value = String(settings.shadow); $('s-res').value = String(settings.res);
-  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help); $('s-music').value = String(settings.music); $('s-sfx').value = String(settings.sfx);
+  $('s-dmg').value = String(settings.dmg); $('s-help').value = String(settings.help); $('s-music').value = String(settings.music); $('s-sfx').value = String(settings.sfx); $('s-outline').value = settings.outline; $('s-outline-w').value = String(settings.outlineW);
   setSfxVolume(+settings.sfx);
-  renderer.setQuality({ shadows: !!+settings.shadow, res: +settings.res });
+  renderer.setQuality({ outline: settings.outline, outlineWidth: +settings.outlineW, shadows: !!+settings.shadow, res: +settings.res });
   $('help').style.display = +settings.help ? 'block' : 'none';
   $('dmg').style.display = +settings.dmg ? '' : 'none';
 }
@@ -101,7 +101,7 @@ $('cgo').addEventListener('click', () => {
   showMenu(false);
 });
 $('start').addEventListener('change', () => {
-  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value; settings.music = +$('s-music').value; settings.sfx = +$('s-sfx').value; setSfxVolume(settings.sfx);
+  settings.vig = +$('s-vig').value; settings.shadow = +$('s-shadow').value; settings.res = +$('s-res').value; settings.dmg = +$('s-dmg').value; settings.help = +$('s-help').value; settings.music = +$('s-music').value; settings.sfx = +$('s-sfx').value; settings.outline = $('s-outline').value; settings.outlineW = +$('s-outline-w').value; setSfxVolume(settings.sfx);
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* egal */ }
   applySettings();
 });

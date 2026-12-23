@@ -1288,7 +1288,8 @@ export function createRenderer(parent) {
   }
 
   // Grafikeinstellungen: Schatten an/aus, Auflösung (1 = volle Gerätedichte, 0.6 = sparsam)
-  function setQuality({ shadows = true, res = 1 } = {}) {
+  function setQuality({ shadows = true, res = 1, outline = 'dunkel', outlineWidth = 1.7 } = {}) {
+    drawOutlined.setStyle(outline, outlineWidth);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * res);
     sun.castShadow = shadows;
     scene.traverse((o) => { if (o.material) { for (const m of [].concat(o.material)) m.needsUpdate = true; } });
