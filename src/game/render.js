@@ -1,5 +1,6 @@
 // Darstellung mit Three.js: isometrische Kamera, Voxel-Welt, Voxel-Schleim.
 // Liest nur den Simulationszustand, verändert ihn nie.
+import { createOutline } from './outline.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -28,6 +29,7 @@ export function createRenderer(parent) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -80, 160);
+  const drawOutlined = createOutline(renderer, camera);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x5a5a5a, 1.25);
   const sun = new THREE.DirectionalLight(0xffffff, 1.9);
   sun.castShadow = true;
@@ -216,7 +218,7 @@ export function createRenderer(parent) {
   slime.add(pivot);
   const shellMat = new THREE.MeshPhysicalMaterial({
     color: SLIME_BODY, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05,
-    transparent: true, opacity: 0.58, depthWrite: false, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000,
+    transparent: true, opacity: 0.58, depthWrite: true, flatShading: true, side: THREE.DoubleSide, emissive: 0x000000,
   });
   const shell = new THREE.Mesh(shellGeo, shellMat);
   shell.castShadow = true;
@@ -813,7 +815,7 @@ export function createRenderer(parent) {
     const g = new THREE.Group();
     const pv = new THREE.Group();
     g.add(pv);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: false, flatShading: true }));
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BW), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.62, depthWrite: true, flatShading: true }));
     sh.castShadow = true;
     const co = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: col.clone().offsetHSL(0, 0, 0.18), roughness: 0.5, flatShading: true }));
     co.scale.setScalar(0.46);
@@ -1270,7 +1272,7 @@ export function createRenderer(parent) {
     camera.updateMatrixWorld();
     sun.position.set(camTarget.x - 10, 26, camTarget.z + 8);
     sun.target.position.set(camTarget.x, 0, camTarget.z);
-    renderer.render(scene, camera);
+    drawOutlined(scene);
   }
 
   function screenToGround(nx, ny) {

@@ -234,3 +234,8 @@ Beim ersten Start (neuer Spielstand) wählt man nach „Spielen“ zuerst Schlei
 - **Design:** Die rissige Wand besteht aus hellen, brüchigen Steinen mit dunklen Rissen und Geröll am Fuß; es rieseln Staub, Steinchen und violetter Schimmer. Beim Aufbrechen: Erschütterung, Brocken- und Staubwolke, danach bleibt ein Geröllhaufen in der Lücke.
 - **Musik:** Hauptthema (Beneath The Cavern Floor) im Startmenü und im Dorf, neuer Song (Blade of the Sunken Hall, `public/dungeonsong.mp3`) im Dungeon, weicher Übergang; im Pausenmenü leiser. Einstellung „Musik“.
 - Getestet: `npm test`, Simulation (Spieler läuft durch die Lücke in 12 Seeds), Screenshots von Dorf, Wand und Geröll, Musikzustand per Browser. Nicht getestet: wie die Musik klingt (Sandbox ohne Ton).
+
+## Konturen
+- `src/game/outline.js`: dunkle Linien (ca. 2 px) an allen Stufen, Kanten und Silhouetten, für Welt, Figuren und Gegner. Voxel, die bündig nebeneinander liegen, bekommen keine Linie (Nachbearbeitung aus dem Tiefenbild).
+- Die Schleim-Hülle schreibt dafür jetzt ins Tiefenbild.
+- Getestet: Build, `npm test`, Screenshots von Dorf und Dungeon ohne Konsolenfehler. Nicht getestet: Leistung auf echter Hardware und schwachen Handys (ein zusätzlicher Durchgang pro Bild).
